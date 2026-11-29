@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -99,6 +100,9 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
+    private var screenCaptureCallback: Any? = null
+    private var screenCaptureCallbackRegistered = false
+
     private val viewModel: TelefamViewModel by viewModels {
         val app = application as TelefamApplication
         TelefamViewModel.Factory(
@@ -166,18 +170,6 @@ class MainActivity : ComponentActivity() {
                         notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
                         TelefamNotificationHelper.registerCurrentFcmToken(this@MainActivity)
-                    }
-                }
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                DisposableEffect(this@MainActivity) {
-                    val callback = Activity.ScreenCaptureCallback {
-                        viewModel.flagScreenshotAttemptChat()
-                    }
-                    registerScreenCaptureCallback(mainExecutor, callback)
-                    onDispose {
-                        runCatching { unregisterScreenCaptureCallback(callback) }
                     }
                 }
             }
@@ -542,6 +534,65 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        registerScreenCaptureDetection()
+    }
+
+    override fun onStop() {
+        unregisterScreenCaptureDetection()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        unregisterScreenCaptureDetection()
+        screenCaptureCallback = null
+        super.onDestroy()
+    }
+
+    private fun registerScreenCaptureDetection() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            screenCaptureCallbackRegistered
+        ) return
+        if (checkSelfPermission(Manifest.permission.DETECT_SCREEN_CAPTURE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.i(SCREEN_CAPTURE_TAG, "Screenshot callback not registered: permission unavailable")
+            return
+        }
+
+        try {
+            val callback = screenCaptureCallback as? Activity.ScreenCaptureCallback
+                ?: Activity.ScreenCaptureCallback {
+                    viewModel.flagScreenshotAttemptChat()
+                }.also { screenCaptureCallback = it }
+            registerScreenCaptureCallback(mainExecutor, callback)
+            screenCaptureCallbackRegistered = true
+        } catch (error: SecurityException) {
+            screenCaptureCallbackRegistered = false
+            Log.w(SCREEN_CAPTURE_TAG, "Android denied screenshot callback registration", error)
+        } catch (error: IllegalStateException) {
+            screenCaptureCallbackRegistered = false
+            Log.w(SCREEN_CAPTURE_TAG, "Screenshot callback unavailable in this activity state", error)
+        }
+    }
+
+    private fun unregisterScreenCaptureDetection() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            !screenCaptureCallbackRegistered
+        ) return
+        try {
+            val callback = screenCaptureCallback as? Activity.ScreenCaptureCallback ?: return
+            unregisterScreenCaptureCallback(callback)
+        } catch (error: SecurityException) {
+            Log.w(SCREEN_CAPTURE_TAG, "Android denied screenshot callback cleanup", error)
+        } catch (error: IllegalArgumentException) {
+            Log.w(SCREEN_CAPTURE_TAG, "Screenshot callback was already unregistered", error)
+        } finally {
+            screenCaptureCallbackRegistered = false
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleDeepLinkIntent(intent)
@@ -587,5 +638,9 @@ class MainActivity : ComponentActivity() {
                 viewModel.reportSanitizedError(getString(R.string.error_generic))
             }
         }
+    }
+
+    private companion object {
+        const val SCREEN_CAPTURE_TAG = "TelefamScreenCapture"
     }
 }
