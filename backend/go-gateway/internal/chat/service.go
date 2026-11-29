@@ -1077,21 +1077,27 @@ func (s *Service) SendMessage(ctx context.Context, userID, convID uuid.UUID, req
 		return nil, http.StatusInternalServerError, err
 	}
 
-	var encMeta []byte
+	encMeta := []byte{}
 	if len(req.MediaMeta) > 0 {
-		encMeta, _ = security.EncryptAtRestCompressed(s.cfg.MasterKey, req.MediaMeta, "messages.media_meta")
+		encMeta, err = security.EncryptAtRestCompressed(s.cfg.MasterKey, req.MediaMeta, "messages.media_meta")
+		if err != nil {
+			return nil, http.StatusInternalServerError, err
+		}
 	}
 	var replyToUUID *uuid.UUID
 	if parsedReply, rErr := uuid.Parse(strings.TrimSpace(req.ReplyToMessageID)); rErr == nil {
 		replyToUUID = &parsedReply
 	}
-	var encReplyMeta []byte
+	encReplyMeta := []byte{}
 	if strings.TrimSpace(req.ReplyToSenderName) != "" || strings.TrimSpace(req.ReplyToPreview) != "" {
 		rBytes, _ := json.Marshal(map[string]string{
 			"sender_name": strings.TrimSpace(req.ReplyToSenderName),
 			"preview":     strings.TrimSpace(req.ReplyToPreview),
 		})
-		encReplyMeta, _ = security.EncryptAtRestCompressed(s.cfg.MasterKey, rBytes, "messages.reply_meta")
+		encReplyMeta, err = security.EncryptAtRestCompressed(s.cfg.MasterKey, rBytes, "messages.reply_meta")
+		if err != nil {
+			return nil, http.StatusInternalServerError, err
+		}
 	}
 	var encVoice []byte
 	if strings.TrimSpace(req.VoiceBase64) != "" {
@@ -1147,7 +1153,7 @@ func (s *Service) SendMessage(ctx context.Context, userID, convID uuid.UUID, req
 				voice_blob_encrypted, voice_mime_type, voice_duration_ms,
 				is_view_once, view_once_timer_sec,
 				reply_to_message_id, reply_meta_encrypted, is_forwarded
-			) VALUES ($1,$2,$3,$4,$5,'sent',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+			) VALUES ($1,$2,$3,$4,$5,'sent',$6,$7,COALESCE($8, ''::bytea),$9,$10,$11,$12,$13,$14,COALESCE($15, ''::bytea),$16)
 			ON CONFLICT (sender_id, client_mutation_id) DO UPDATE SET
 				body_encrypted = EXCLUDED.body_encrypted
 			RETURNING id, created_at
