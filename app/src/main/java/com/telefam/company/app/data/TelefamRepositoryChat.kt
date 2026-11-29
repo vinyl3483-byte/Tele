@@ -479,12 +479,15 @@ internal suspend fun TelefamRepository.decodeWireMessageInternal(
                     else -> txt.ifBlank { body }
                 }
             } else {
-                body = rawStr
-                preview = rawStr
+                body = "Unable to decrypt this message. Check the secure connection."
+                preview = body
             }
-        } else if (body.isBlank()) {
-            body = "Encrypted message"
-            preview = "Encrypted message"
+        } else {
+            // Never render the server's body fallback here: for E2EE it is the opaque
+            // ciphertext, not a user-readable message. Keep ciphertext only in the
+            // dedicated field so it can be retried after the secure session recovers.
+            body = "Unable to decrypt this message. Check the secure connection."
+            preview = body
         }
     }
 
@@ -1102,19 +1105,27 @@ internal suspend fun TelefamRepository.toggleMessageReactionInternal(
         }
         dao.upsertMessages(listOf(encodeMessageEntity(target.copy(reactions = current))))
     }
+    suspend fun rollbackReaction() {
+        if (target != null) dao.upsertMessages(listOf(encodeMessageEntity(target)))
+    }
     return try {
         val res = withAuthedApi { auth ->
             api.toggleMessageReaction(auth, messageId, ToggleReactionRequest(emoji))
-        } ?: return RepoResult.Failure(bridge.sanitizeError(401))
+        } ?: run {
+            rollbackReaction()
+            return RepoResult.Failure(bridge.sanitizeError(401))
+        }
         val body = res.body()
         if (res.isSuccessful && body != null) {
             val mapped = body.reactions.map { MessageReactionModel(it.userId, it.emoji) }
             applyLocalMessageReactionsInternal(conversationId, messageId, mapped)
             RepoResult.Success(mapped)
         } else {
+            rollbackReaction()
             RepoResult.Failure(bridge.sanitizeError(res.code()))
         }
     } catch (_: Exception) {
+        rollbackReaction()
         RepoResult.Failure(bridge.sanitizeError(0))
     }
 }
@@ -1195,7 +1206,10 @@ internal suspend fun TelefamRepository.deleteMessageScopedInternal(
     return try {
         val res = withAuthedApi { auth ->
             api.deleteMessageScoped(auth, msg.id, normalized)
-        } ?: return RepoResult.Failure(bridge.sanitizeError(401))
+        } ?: run {
+            dao.upsertMessages(listOf(encodeMessageEntity(msg)))
+            return RepoResult.Failure(bridge.sanitizeError(401))
+        }
         val body = res.body()
         if (res.isSuccessful) {
             if (body != null) {
@@ -1210,9 +1224,11 @@ internal suspend fun TelefamRepository.deleteMessageScopedInternal(
             }
             RepoResult.Success(Unit)
         } else {
+            dao.upsertMessages(listOf(encodeMessageEntity(msg)))
             RepoResult.Failure(bridge.sanitizeError(res.code()))
         }
     } catch (_: Exception) {
+        dao.upsertMessages(listOf(encodeMessageEntity(msg)))
         RepoResult.Failure(bridge.sanitizeError(0))
     }
 }
@@ -1222,13 +1238,24 @@ internal suspend fun TelefamRepository.pinConversationMessageInternal(
     messageId: String,
     preview: String
 ): RepoResult<Unit> {
+    val previous = dao.observeConversations().firstOrNull().orEmpty()
+        .mapNotNull { decodeConversationRow(it) }
+        .firstOrNull { it.id == conversationId }
     updateLocalConversationMetaInternal(conversationId) {
         it.copy(pinnedMessageId = messageId, pinnedMessagePreview = preview)
+    }
+    suspend fun rollbackPin() {
+        if (previous != null) updateLocalConversationMetaInternal(conversationId) {
+            it.copy(pinnedMessageId = previous.pinnedMessageId, pinnedMessagePreview = previous.pinnedMessagePreview)
+        }
     }
     return try {
         val res = withAuthedApi { auth ->
             api.pinConversationMessage(auth, conversationId, PinMessageRequest(messageId))
-        } ?: return RepoResult.Failure(bridge.sanitizeError(401))
+        } ?: run {
+            rollbackPin()
+            return RepoResult.Failure(bridge.sanitizeError(401))
+        }
         val body = res.body()
         if (res.isSuccessful && body != null) {
             updateLocalConversationMetaInternal(conversationId) {
@@ -1239,9 +1266,11 @@ internal suspend fun TelefamRepository.pinConversationMessageInternal(
             }
             RepoResult.Success(Unit)
         } else {
+            rollbackPin()
             RepoResult.Failure(bridge.sanitizeError(res.code()))
         }
     } catch (_: Exception) {
+        rollbackPin()
         RepoResult.Failure(bridge.sanitizeError(0))
     }
 }

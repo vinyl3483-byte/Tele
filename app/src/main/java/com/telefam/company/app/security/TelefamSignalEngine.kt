@@ -405,6 +405,23 @@ class TelefamSignalEngine {
         ciphertextBase64: String,
         header: E2EEHeaderWire?
     ): ByteArray? {
+        val priorState = serializeState()
+        val plaintext = runCatching {
+            decryptInternal(myUserId, senderId, peerUserId, convId, clientMutationId, ciphertextBase64, header)
+        }.getOrNull()
+        if (plaintext == null) loadOrInitialize(priorState)
+        return plaintext
+    }
+
+    private fun decryptInternal(
+        myUserId: String,
+        senderId: String,
+        peerUserId: String,
+        convId: String,
+        clientMutationId: String,
+        ciphertextBase64: String,
+        header: E2EEHeaderWire?
+    ): ByteArray? {
         if (state == null) loadOrInitialize(null)
         val st = state!!
         val hdr = header ?: return null

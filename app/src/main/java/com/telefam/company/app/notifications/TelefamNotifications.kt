@@ -31,6 +31,7 @@ object TelefamNotificationHelper {
     const val ACTION_MARK_READ = "com.telefam.company.app.ACTION_MARK_READ"
     const val EXTRA_CONVERSATION_ID = "conversation_id"
     const val EXTRA_PEER_USER_ID = "peer_user_id"
+    const val EXTRA_REPLY_EVENT_ID = "reply_event_id"
     const val KEY_TEXT_REPLY = "key_text_reply"
 
     fun ensureChannel(context: Context) {
@@ -69,7 +70,8 @@ object TelefamNotificationHelper {
         conversationId: String,
         peerUserId: String,
         title: String,
-        preview: String
+        preview: String,
+        notificationMessageId: String = ""
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -99,6 +101,8 @@ object TelefamNotificationHelper {
             action = ACTION_DIRECT_REPLY
             putExtra(EXTRA_CONVERSATION_ID, conversationId)
             putExtra(EXTRA_PEER_USER_ID, peerUserId)
+            putExtra(EXTRA_REPLY_EVENT_ID, notificationMessageId)
+            data = android.net.Uri.parse("telefam://reply/$conversationId/$notificationMessageId")
         }
         val replyPending = PendingIntent.getBroadcast(context, notifId + 1, replyIntent, replyFlags)
         val remoteInput = RemoteInput.Builder(KEY_TEXT_REPLY)
@@ -176,7 +180,9 @@ class TelefamFirebaseMessagingService : FirebaseMessagingService() {
         val peerId = message.data["sender_id"].orEmpty()
         val title = message.notification?.title ?: message.data["sender_name"] ?: "Telefam"
         val body = message.notification?.body ?: message.data["preview"] ?: "Encrypted message"
-        TelefamNotificationHelper.showChatNotification(applicationContext, cid, peerId, title, body)
+        TelefamNotificationHelper.showChatNotification(
+            applicationContext, cid, peerId, title, body, message.data["message_id"].orEmpty()
+        )
     }
 }
 
@@ -201,6 +207,8 @@ class TelefamNotificationActionReceiver : BroadcastReceiver() {
                             ?.trim()
                             .orEmpty()
                         if (replyText.isNotEmpty()) {
+                            val eventId = intent.getStringExtra(TelefamNotificationHelper.EXTRA_REPLY_EVENT_ID).orEmpty()
+                            if (!claimNotificationReply(context, cid, eventId)) return@launch
                             app.repository.sendE2EETextDirectFromNotification(cid, peerId, replyText)
                             app.repository.ackConversationSeen(cid)
                             NotificationManagerCompat.from(context).cancel(cid.hashCode())
@@ -211,5 +219,24 @@ class TelefamNotificationActionReceiver : BroadcastReceiver() {
                 pendingResult.finish()
             }
         }
+    }
+}
+
+private val notificationReplyLock = Any()
+
+/** Claims one reply action per source notification, preventing duplicate receiver delivery. */
+private fun claimNotificationReply(context: Context, conversationId: String, eventId: String): Boolean {
+    if (eventId.isBlank()) return true
+    val key = "reply:$conversationId:$eventId"
+    val prefs = context.getSharedPreferences("notification_reply_dedupe", Context.MODE_PRIVATE)
+    synchronized(notificationReplyLock) {
+        if (prefs.contains(key)) return false
+        val now = System.currentTimeMillis()
+        val stale = prefs.all.filter { (_, value) ->
+            value is Long && now - value > 30L * 24L * 60L * 60L * 1000L
+        }.map { it.key }
+        val editor = prefs.edit().putLong(key, now)
+        stale.forEach(editor::remove)
+        return editor.commit()
     }
 }
