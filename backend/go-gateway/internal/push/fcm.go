@@ -234,7 +234,7 @@ func (d *Dispatcher) NotifyNewMessage(recipientID uuid.UUID, conversationID, mes
 					"android": map[string]any{
 						"priority": "high",
 						"notification": map[string]any{
-							"channel_id": "telefam_messages",
+							"channel_id": "telefam_messages_v1",
 						},
 					},
 				},
