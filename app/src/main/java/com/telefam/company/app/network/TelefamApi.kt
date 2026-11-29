@@ -404,9 +404,9 @@ data class OneTimePreKeyUploadDto(
 
 @JsonClass(generateAdapter = true)
 data class E2EEBundleUploadDto(
-    @Json(name = "identity_key") val identityKey: String,
+    @Json(name = "identity_key_pub") val identityKey: String,
     @Json(name = "signed_prekey_id") val signedPrekeyId: Int,
-    @Json(name = "signed_prekey") val signedPrekey: String,
+    @Json(name = "signed_prekey_pub") val signedPrekey: String,
     @Json(name = "signed_prekey_sig") val signedPrekeySig: String,
     @Json(name = "registration_id") val registrationId: Int,
     @Json(name = "one_time_prekeys") val oneTimePrekeys: List<OneTimePreKeyUploadDto>
@@ -415,13 +415,13 @@ data class E2EEBundleUploadDto(
 @JsonClass(generateAdapter = true)
 data class E2EEBundleClaimedDto(
     @Json(name = "user_id") val userId: String,
-    @Json(name = "identity_key") val identityKey: String,
+    @Json(name = "identity_key_pub") val identityKey: String,
     @Json(name = "signed_prekey_id") val signedPrekeyId: Int,
-    @Json(name = "signed_prekey") val signedPrekey: String,
+    @Json(name = "signed_prekey_pub") val signedPrekey: String,
     @Json(name = "signed_prekey_sig") val signedPrekeySig: String,
     @Json(name = "registration_id") val registrationId: Int,
     @Json(name = "one_time_prekey_id") val oneTimePrekeyId: Int? = null,
-    @Json(name = "one_time_prekey") val oneTimePrekey: String? = null
+    @Json(name = "one_time_prekey_pub") val oneTimePrekey: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -1174,10 +1174,10 @@ interface TelefamApiService {
         @Body bundle: E2EEBundleUploadDto
     ): Response<Unit>
 
-    @POST("/v1/e2ee/keys/claim/{userId}")
+    @GET("/v1/e2ee/keys/bundle/{id}")
     suspend fun claimE2EEBundle(
         @Header("Authorization") authHeader: String,
-        @Path("userId") peerUserId: String
+        @Path("id") peerUserId: String
     ): Response<E2EEBundleClaimedDto>
 
     @GET("/v1/stickers")
