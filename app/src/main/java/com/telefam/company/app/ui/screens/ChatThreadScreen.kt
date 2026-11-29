@@ -2299,10 +2299,19 @@ fun MessageDeliveryIndicator(
         "seen" -> if (allowReadReceipts) "seen" else "delivered"
         "delivered" -> "delivered"
         "sending", "queued" -> "sending"
+        "failed" -> "failed"
         else -> "sent"
     }
 
     when (effective) {
+        "failed" -> {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Failed to send",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(14.dp)
+            )
+        }
         "sending" -> {
             val inf = rememberInfiniteTransition(label = "clock_tick")
             val handAngle by inf.animateFloat(

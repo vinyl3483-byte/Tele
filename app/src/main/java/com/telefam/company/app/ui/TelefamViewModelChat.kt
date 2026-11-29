@@ -227,7 +227,10 @@ fun TelefamViewModel.sendE2EEMessageChat(body: String, kind: String = "text") {
     }
     chatRuntime.audio.playUiChime("send")
     viewModelScope.launch {
-        repository.sendE2EEMessage(cid, peerId, trimmed, kind, null, replyTo, replySender)
+        when (val res = repository.sendE2EEMessage(cid, peerId, trimmed, kind, null, replyTo, replySender)) {
+            is RepoResult.Success -> Unit
+            is RepoResult.Failure -> showChatToast(res.userMessage)
+        }
     }
 }
 
@@ -241,7 +244,10 @@ fun TelefamViewModel.sendStickerChat(sticker: StickerItemDto) {
     }
     chatRuntime.audio.playUiChime("send")
     viewModelScope.launch {
-        repository.sendE2EEMessage(cid, peerId, sticker.title, sticker.kind, sticker, replyTo, replySender)
+        when (val res = repository.sendE2EEMessage(cid, peerId, sticker.title, sticker.kind, sticker, replyTo, replySender)) {
+            is RepoResult.Success -> Unit
+            is RepoResult.Failure -> showChatToast(res.userMessage)
+        }
     }
 }
 

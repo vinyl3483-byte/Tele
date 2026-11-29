@@ -30,6 +30,7 @@ import com.telefam.company.app.notifications.TelefamNotificationHelper
 import com.telefam.company.app.security.E2EEBundleClaimed
 import com.telefam.company.app.security.E2EEHeaderWire
 import com.telefam.company.app.security.TelefamSignalEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
@@ -595,6 +596,7 @@ internal suspend fun TelefamRepository.sendE2EEMessageInternal(
 ): RepoResult<MessageModel> {
     val sess = loadEncryptedSession() ?: return RepoResult.Failure(bridge.sanitizeError(401))
     val trimmed = body.trim()
+    if (peerUserId.isBlank()) return RepoResult.Failure("Secure conversation is unavailable. Reopen the chat and try again.")
     val mutId = UUID.randomUUID().toString()
     val nowMs = System.currentTimeMillis()
     val displayTitle = sticker?.title?.ifBlank { trimmed } ?: trimmed
@@ -624,6 +626,20 @@ internal suspend fun TelefamRepository.sendE2EEMessageInternal(
         replyToSenderName = replySender,
         replyToPreview = replyPreview
     )
+    suspend fun failSend(message: String): RepoResult<MessageModel> {
+        try {
+            val failed = optimistic.copy(isPendingSync = false, deliveryStatus = "failed")
+            dao.upsertMessages(listOf(encodeMessageEntity(failed)))
+            updateLocalConversationMetaInternal(conversationId) { conv ->
+                if (conv.lastMessageAt == nowMs && conv.lastMessageSenderId == sess.userId) conv.copy(lastMessageStatus = "failed") else conv
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Preserve the send failure even if best-effort local status persistence also fails.
+        }
+        return RepoResult.Failure(message)
+    }
     dao.upsertMessages(listOf(encodeMessageEntity(optimistic)))
     updateLocalConversationMetaInternal(conversationId) { conv ->
         conv.copy(
@@ -656,16 +672,24 @@ internal suspend fun TelefamRepository.sendE2EEMessageInternal(
         }
     }.toString()
 
-    ensurePeerSessionInternal(peerUserId)
-    val env = signalEngine.encrypt(
-        peerUserId = peerUserId,
-        convId = conversationId,
-        senderId = sess.userId,
-        clientMutationId = mutId,
-        plaintext = payloadJson.toByteArray(Charsets.UTF_8)
-    )
-    persistSignalStateInternal()
-    if (!env.ok) return RepoResult.Failure(bridge.sanitizeError(0))
+    val env = try {
+        ensurePeerSessionInternal(peerUserId)
+        if (!signalEngine.hasSession(peerUserId)) {
+            return failSend("Secure connection to this contact could not be established. Try again.")
+        }
+        signalEngine.encrypt(
+            peerUserId = peerUserId,
+            convId = conversationId,
+            senderId = sess.userId,
+            clientMutationId = mutId,
+            plaintext = payloadJson.toByteArray(Charsets.UTF_8)
+        ).also { persistSignalStateInternal() }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        return failSend("Secure connection to this contact could not be established. Try again.")
+    }
+    if (!env.ok) return failSend("This message could not be encrypted. Try again.")
 
     return try {
         val res = withAuthedApi { auth ->
@@ -707,10 +731,17 @@ internal suspend fun TelefamRepository.sendE2EEMessageInternal(
             }
             RepoResult.Success(confirmed)
         } else {
-            RepoResult.Success(optimistic)
+            val error = when {
+                res == null -> "No response from the server. Try again."
+                !res.isSuccessful -> "Message was rejected by the server (HTTP ${res.code()})."
+                else -> "The server did not confirm this message. Try again."
+            }
+            failSend(error)
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Exception) {
-        RepoResult.Success(optimistic)
+        failSend("Message could not be sent. Check your connection and try again.")
     }
 }
 
