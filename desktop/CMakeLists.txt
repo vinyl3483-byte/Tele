@@ -13,10 +13,18 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../core ${CMAKE_CURRENT_BINARY_DIR}
 
 qt_add_executable(telefam_desktop
     src/main.cpp
+    src/TelefamSignalEngine.hpp
+    src/TelefamSignalEngine.cpp
     src/TelefamDesktopController.hpp
     src/TelefamDesktopController.cpp
     src/TelefamDesktopController_Feed.cpp
     src/TelefamDesktopController_OwnerProfile.cpp
+    src/TelefamDesktopController_OtherProfile.cpp
+    src/TelefamDesktopController_Privacy.cpp
+    src/TelefamDesktopController_Chat.cpp
+    src/SmartMessageDetector.hpp
+    src/SmartMessageDetector.cpp
+    src/TelefamDesktopController_Smart.cpp
     resources/resources.qrc
 )
 
@@ -30,10 +38,19 @@ qt_add_qml_module(telefam_desktop
         qml/WorkspaceView.qml
         qml/ContactsView.qml
         qml/OwnerProfileView.qml
+        qml/OtherProfileView.qml
         qml/PostThemeCanvas.qml
         qml/PostCreatorView.qml
         qml/FeedView.qml
         qml/FeedDiscoveryView.qml
+        qml/ChatThemeCanvas.qml
+        qml/PrivacySettingsView.qml
+        qml/ThemeSelectorView.qml
+        qml/AnimatedStickerCanvas.qml
+        qml/StickerPickerSheet.qml
+        qml/SmartActionBottomSheet.qml
+        qml/TelefamInAppBrowser.qml
+        qml/ChatThreadView.qml
 )
 
 target_link_libraries(telefam_desktop

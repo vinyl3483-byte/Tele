@@ -233,46 +233,62 @@ struct ContactsContentView: View {
     }
 
     private func contactRow(_ contact: ContactUserItem) -> some View {
-        HStack(spacing: 14) {
-            initialsAvatar(contact.full_name)
+        let shownName = viewModel.displayName(forUserId: contact.user_id, fallback: contact.full_name)
+        return HStack(spacing: 14) {
+            HStack(spacing: 14) {
+                initialsAvatar(shownName)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(contact.full_name)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(TelefamColors.inkPrimary(isDark: isDark))
-                    .lineLimit(1)
-                Text(handleLocation(contact))
-                    .font(.system(size: 13))
-                    .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(shownName)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(TelefamColors.inkPrimary(isDark: isDark))
+                        .lineLimit(1)
+                    Text(handleLocation(contact))
+                        .font(.system(size: 13))
+                        .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 10)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                viewModel.openUserProfile(userId: contact.user_id, quality: networkQuality)
             }
 
-            Spacer(minLength: 10)
-
             relationshipButton(contact)
+                .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
     }
 
     private func contactCard(_ contact: ContactUserItem) -> some View {
-        HStack(spacing: 12) {
-            initialsAvatar(contact.full_name)
+        let shownName = viewModel.displayName(forUserId: contact.user_id, fallback: contact.full_name)
+        return HStack(spacing: 12) {
+            HStack(spacing: 12) {
+                initialsAvatar(shownName)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(contact.full_name)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(TelefamColors.inkPrimary(isDark: isDark))
-                    .lineLimit(1)
-                Text(handleLocation(contact))
-                    .font(.system(size: 13))
-                    .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(shownName)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(TelefamColors.inkPrimary(isDark: isDark))
+                        .lineLimit(1)
+                    Text(handleLocation(contact))
+                        .font(.system(size: 13))
+                        .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 10)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                viewModel.openUserProfile(userId: contact.user_id, quality: networkQuality)
             }
 
-            Spacer(minLength: 10)
-
             relationshipButton(contact)
+                .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)

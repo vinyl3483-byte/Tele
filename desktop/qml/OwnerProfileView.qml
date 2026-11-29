@@ -1457,43 +1457,67 @@ Item {
                     border.width: 1
                     border.color: borderCol
 
+                    readonly property string connShownName: telefam.displayNameForUser(modelData.user_id || "", modelData.full_name || "")
+
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 12
                         anchors.rightMargin: 12
                         spacing: 12
 
-                        Rectangle {
-                            Layout.preferredWidth: 42
-                            Layout.preferredHeight: 42
-                            radius: 21
-                            color: telefam.isDarkTheme ? "#162B3D" : "#EAF2FA"
-                            Text {
-                                anchors.centerIn: parent
-                                text: ownerRoot.computeInitials(modelData.full_name)
-                                color: telefam.isDarkTheme ? "#5FA8E8" : "#1D4ED8"
-                                font.bold: true
-                                font.pixelSize: 13
-                            }
-                        }
-
-                        Column {
+                        Item {
                             Layout.fillWidth: true
-                            spacing: 2
-                            Text {
-                                text: modelData.full_name || ""
-                                color: inkCol
-                                font.bold: true
-                                font.pixelSize: 14
-                                elide: Text.ElideRight
-                                width: parent.width
+                            Layout.fillHeight: true
+
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: 12
+
+                                Rectangle {
+                                    Layout.preferredWidth: 42
+                                    Layout.preferredHeight: 42
+                                    radius: 21
+                                    color: telefam.isDarkTheme ? "#162B3D" : "#EAF2FA"
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: ownerRoot.computeInitials(connShownName)
+                                        color: telefam.isDarkTheme ? "#5FA8E8" : "#1D4ED8"
+                                        font.bold: true
+                                        font.pixelSize: 13
+                                    }
+                                }
+
+                                Column {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text {
+                                        text: connShownName
+                                        color: inkCol
+                                        font.bold: true
+                                        font.pixelSize: 14
+                                        elide: Text.ElideRight
+                                        width: parent.width
+                                    }
+                                    Text {
+                                        text: "@" + (modelData.username || "")
+                                        color: subCol
+                                        font.pixelSize: 12
+                                        elide: Text.ElideRight
+                                        width: parent.width
+                                    }
+                                }
                             }
-                            Text {
-                                text: "@" + (modelData.username || "")
-                                color: subCol
-                                font.pixelSize: 12
-                                elide: Text.ElideRight
-                                width: parent.width
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    var uid = modelData.user_id || ""
+                                    telefam.closeOwnerConnections()
+                                    if (uid.length > 0) {
+                                        telefam.openUserProfile(uid)
+                                    }
+                                }
                             }
                         }
 

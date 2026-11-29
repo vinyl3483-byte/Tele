@@ -141,7 +141,8 @@ fun OtherProfileScreen(
     onTogglePostLike: (OwnerProfileItemDto) -> Unit,
     onTogglePostSave: (OwnerProfileItemDto) -> Unit,
     onShowToast: (String) -> Unit,
-    onClearToast: () -> Unit
+    onClearToast: () -> Unit,
+    onMessageClick: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -605,9 +606,15 @@ fun OtherProfileScreen(
                                         )
                                     }
 
-                                    // 2. Message Pill (Outlined, Coming Soon)
+                                    // 2. Message Pill (Outlined, Direct E2EE Chat)
                                     OutlinedButton(
-                                        onClick = { comingSoonReason = "message" },
+                                        onClick = {
+                                            if (isBlocked || isBlockedBy) {
+                                                onShowToast("Messaging unavailable while blocked")
+                                            } else {
+                                                onMessageClick()
+                                            }
+                                        },
                                         shape = RoundedCornerShape(24.dp),
                                         border = BorderStroke(1.dp, cardBorder),
                                         colors = ButtonDefaults.outlinedButtonColors(

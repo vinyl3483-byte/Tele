@@ -40,22 +40,176 @@ struct ProfileSetupResponse: Codable {
 
 struct ConversationItem: Codable, Identifiable, Equatable {
     let id: String
-    let title: String
-    let updated_at: Int64
+    var title: String
+    var updated_at: Int64
+    var peer_user_id: String? = nil
+    var peer_full_name: String? = nil
+    var peer_username: String? = nil
+    var peer_avatar_url: String? = nil
+    var peer_identity_pub: String? = nil
+    var peer_online: Bool? = nil
+    var peer_last_seen_ms: Int64? = nil
+    var is_pinned: Bool? = nil
+    var is_muted: Bool? = nil
+    var is_archived: Bool? = nil
+    var is_deleted: Bool? = nil
+    var manual_unread: Bool? = nil
+    var unread_count: Int? = nil
+    var theme_id: String? = nil
+    var bubble_color_hex: String? = nil
+    var last_message_preview: String? = nil
+    var last_message_status: String? = nil
+    var last_message_sender_id: String? = nil
+    var last_message_at: Int64? = nil
+    var is_blocked: Bool? = nil
+    var allow_screenshot: Bool? = nil
+    var allow_online: Bool? = nil
+    var allow_typing_indicators: Bool? = nil
+    var allow_read_receipts: Bool? = nil
+    var can_change_theme: Bool? = nil
+    var allow_forward: Bool? = nil
+    var allow_copy: Bool? = nil
+    var pinned_message_id: String? = nil
+    var pinned_message_preview: String? = nil
+}
+
+struct MessageReactionItemIOS: Codable, Equatable, Hashable {
+    let user_id: String
+    let emoji: String
+}
+
+struct ReactionUpdatePayloadIOS: Decodable {
+    let message_id: String
+    let conversation_id: String
+    let reactions: [MessageReactionItemIOS]
+}
+
+struct DeleteMessageResultPayloadIOS: Decodable {
+    let deleted: Bool?
+    let scope: String?
+    let conversation_id: String?
+    let message_id: String?
+    let last_message_id: String?
+    let last_message_preview: String?
+    let last_message_sender_id: String?
+    let last_message_status: String?
+    let last_message_at: Int64?
+}
+
+struct PinConversationResultPayloadIOS: Decodable {
+    let conversation_id: String
+    let pinned_message_id: String?
+    let pinned_message_preview: String?
+}
+
+struct ForwardTargetRequestIOS: Encodable {
+    let conversation_id: String
+    let client_mutation_id: String
+    let kind: String
+    let e2ee_version: Int
+    let ciphertext: String
+    let e2ee_header: TelefamSignalEngineIOS.E2EEHeaderIOS
+    let preview_hint: String
 }
 
 struct ChatMessageItem: Codable, Identifiable, Equatable {
-    let id: String
+    var id: String
     let conversation_id: String
     let sender_id: String
     let client_mutation_id: String
-    let body: String
+    var body: String
     let created_at: Int64
+    var created_at_ms: Int64? = nil
+    var kind: String? = nil
+    var e2ee_version: Int? = nil
+    var ciphertext: String? = nil
+    var e2ee_header: TelefamSignalEngineIOS.E2EEHeaderIOS? = nil
+    var delivery_status: String? = nil
+    var is_view_once: Bool? = nil
+    var view_once_timer_sec: Int? = nil
+    var is_consumed: Bool? = nil
+    var duration_ms: Int? = nil
+    var sticker_id: String? = nil
+    var sticker_title: String? = nil
+    var sticker_emoji: String? = nil
+    var anim_preset: String? = nil
+    var primary_color: String? = nil
+    var secondary_color: String? = nil
+    var accent_color: String? = nil
+    var preview_text: String? = nil
+    var reply_to_message_id: String? = nil
+    var reply_to_sender_name: String? = nil
+    var reply_to_preview: String? = nil
+    var is_forwarded: Bool? = nil
+    var is_edited: Bool? = nil
+    var edited_at: Int64? = nil
+    var reactions: [MessageReactionItemIOS]? = nil
     var isPendingSync: Bool = false
 
     enum CodingKeys: String, CodingKey {
-        case id, conversation_id, sender_id, client_mutation_id, body, created_at
+        case id, conversation_id, sender_id, client_mutation_id, body, created_at, created_at_ms
+        case kind, e2ee_version, ciphertext, e2ee_header, delivery_status
+        case is_view_once, view_once_timer_sec, is_consumed, duration_ms
+        case sticker_id, sticker_title, sticker_emoji, anim_preset, primary_color, secondary_color, accent_color, preview_text
+        case reply_to_message_id, reply_to_sender_name, reply_to_preview, is_forwarded, is_edited, edited_at, reactions
     }
+}
+
+struct OneTimePreKeyUploadIOS: Codable {
+    let key_id: Int
+    let public_key: String
+}
+
+struct E2EEBundleUploadPayloadIOS: Codable {
+    let identity_key: String
+    let signed_prekey_id: Int
+    let signed_prekey: String
+    let signed_prekey_sig: String
+    let registration_id: Int
+    let one_time_prekeys: [OneTimePreKeyUploadIOS]
+}
+
+struct E2EEBundleClaimedPayloadIOS: Codable {
+    let user_id: String
+    let identity_key: String
+    let signed_prekey_id: Int
+    let signed_prekey: String
+    let signed_prekey_sig: String
+    let registration_id: Int
+    let one_time_prekey_id: Int?
+    let one_time_prekey: String?
+}
+
+struct StickerItemIOS: Codable, Identifiable, Equatable {
+    let id: String
+    let pack_id: String?
+    let kind: String
+    let title: String
+    let subtitle: String
+    let emoji: String
+    let anim_preset: String
+    let primary_color: String
+    let secondary_color: String
+    let accent_color: String
+}
+
+struct StickersPagePayloadIOS: Codable {
+    let stickers: [StickerItemIOS]
+    let next_cursor: String
+    let has_more: Bool
+}
+
+struct MessagesPagePayloadIOS: Codable {
+    let messages: [ChatMessageItem]
+    let has_more: Bool?
+}
+
+struct VoiceDownloadPayloadIOS: Codable {
+    let message_id: String
+    let audio_base64: String
+    let duration_ms: Int
+    let is_view_once: Bool
+    let view_once_timer_sec: Int
 }
 
 struct ContactUserItem: Codable, Identifiable, Equatable {
@@ -202,16 +356,21 @@ struct MyProfilePayload: Codable, Equatable {
 }
 
 struct OwnerProfileItem: Codable, Identifiable, Equatable {
+    let item_id: String
     let post_id: String
+    let video_id: String
     let post_type: String
     let body: String
     let bg_color_hex: String
     let bg_theme_id: String
     let font_family: String
+    let song_title: String
+    let song_artist: String
     let visibility: String
     let thumbnail_url: String
     let media_urls: [String]
     let media_count: Int
+    let hashtags: [String]
     let likes_count: Int64
     let views_count: Int64
     let is_liked: Bool
@@ -220,13 +379,184 @@ struct OwnerProfileItem: Codable, Identifiable, Equatable {
     let created_at: Int64
     let video: FeedVideoItem?
 
-    var id: String { post_id }
+    var id: String {
+        if !item_id.isEmpty { return item_id }
+        if !post_id.isEmpty { return post_id }
+        if !video_id.isEmpty { return video_id }
+        return video?.video_id ?? UUID().uuidString
+    }
+
+    init(
+        item_id: String = "",
+        post_id: String,
+        video_id: String = "",
+        post_type: String,
+        body: String = "",
+        bg_color_hex: String = "",
+        bg_theme_id: String = "",
+        font_family: String = "",
+        song_title: String = "",
+        song_artist: String = "",
+        visibility: String = "public",
+        thumbnail_url: String = "",
+        media_urls: [String] = [],
+        media_count: Int = 0,
+        hashtags: [String] = [],
+        likes_count: Int64 = 0,
+        views_count: Int64 = 0,
+        is_liked: Bool = false,
+        is_saved: Bool = false,
+        is_reposted: Bool = false,
+        created_at: Int64 = 0,
+        video: FeedVideoItem? = nil
+    ) {
+        self.item_id = item_id
+        self.post_id = post_id
+        self.video_id = video_id
+        self.post_type = post_type
+        self.body = body
+        self.bg_color_hex = bg_color_hex
+        self.bg_theme_id = bg_theme_id
+        self.font_family = font_family
+        self.song_title = song_title
+        self.song_artist = song_artist
+        self.visibility = visibility
+        self.thumbnail_url = thumbnail_url
+        self.media_urls = media_urls
+        self.media_count = media_count
+        self.hashtags = hashtags
+        self.likes_count = likes_count
+        self.views_count = views_count
+        self.is_liked = is_liked
+        self.is_saved = is_saved
+        self.is_reposted = is_reposted
+        self.created_at = created_at
+        self.video = video
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case item_id, post_id, video_id, media_type, post_type, body, bg_color_hex, bg_theme_id
+        case font_family, song_title, song_artist, visibility, thumbnail_url, photo_urls, media_urls
+        case media_count, hashtags, likes_count, views_count, is_liked, is_saved, is_reposted
+        case created_at, video
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let pid = try c.decodeIfPresent(String.self, forKey: .post_id) ?? ""
+        let vid = try c.decodeIfPresent(String.self, forKey: .video_id) ?? ""
+        let iid = try c.decodeIfPresent(String.self, forKey: .item_id) ?? ""
+        self.post_id = pid
+        self.video_id = vid
+        self.item_id = !iid.isEmpty ? iid : (!pid.isEmpty ? pid : vid)
+        let mType = try c.decodeIfPresent(String.self, forKey: .media_type)
+        let pType = try c.decodeIfPresent(String.self, forKey: .post_type)
+        self.post_type = (mType?.isEmpty == false ? mType! : (pType ?? "text"))
+        self.body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
+        self.bg_color_hex = try c.decodeIfPresent(String.self, forKey: .bg_color_hex) ?? ""
+        self.bg_theme_id = try c.decodeIfPresent(String.self, forKey: .bg_theme_id) ?? ""
+        self.font_family = try c.decodeIfPresent(String.self, forKey: .font_family) ?? ""
+        self.song_title = try c.decodeIfPresent(String.self, forKey: .song_title) ?? ""
+        self.song_artist = try c.decodeIfPresent(String.self, forKey: .song_artist) ?? ""
+        self.visibility = try c.decodeIfPresent(String.self, forKey: .visibility) ?? "public"
+        self.thumbnail_url = try c.decodeIfPresent(String.self, forKey: .thumbnail_url) ?? ""
+        let photos = try c.decodeIfPresent([String].self, forKey: .photo_urls)
+        let medias = try c.decodeIfPresent([String].self, forKey: .media_urls)
+        let urls = (photos?.isEmpty == false ? photos! : (medias ?? []))
+        self.media_urls = urls
+        self.media_count = try c.decodeIfPresent(Int.self, forKey: .media_count) ?? urls.count
+        self.hashtags = try c.decodeIfPresent([String].self, forKey: .hashtags) ?? []
+        self.likes_count = try c.decodeIfPresent(Int64.self, forKey: .likes_count) ?? 0
+        self.views_count = try c.decodeIfPresent(Int64.self, forKey: .views_count) ?? 0
+        self.is_liked = try c.decodeIfPresent(Bool.self, forKey: .is_liked) ?? false
+        self.is_saved = try c.decodeIfPresent(Bool.self, forKey: .is_saved) ?? false
+        self.is_reposted = try c.decodeIfPresent(Bool.self, forKey: .is_reposted) ?? false
+        self.created_at = try c.decodeIfPresent(Int64.self, forKey: .created_at) ?? 0
+        self.video = try c.decodeIfPresent(FeedVideoItem.self, forKey: .video)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(item_id, forKey: .item_id)
+        try c.encode(post_id, forKey: .post_id)
+        try c.encode(video_id, forKey: .video_id)
+        try c.encode(post_type, forKey: .media_type)
+        try c.encode(post_type, forKey: .post_type)
+        try c.encode(body, forKey: .body)
+        try c.encode(bg_color_hex, forKey: .bg_color_hex)
+        try c.encode(bg_theme_id, forKey: .bg_theme_id)
+        try c.encode(font_family, forKey: .font_family)
+        try c.encode(song_title, forKey: .song_title)
+        try c.encode(song_artist, forKey: .song_artist)
+        try c.encode(visibility, forKey: .visibility)
+        try c.encode(thumbnail_url, forKey: .thumbnail_url)
+        try c.encode(media_urls, forKey: .photo_urls)
+        try c.encode(media_urls, forKey: .media_urls)
+        try c.encode(media_count, forKey: .media_count)
+        try c.encode(hashtags, forKey: .hashtags)
+        try c.encode(likes_count, forKey: .likes_count)
+        try c.encode(views_count, forKey: .views_count)
+        try c.encode(is_liked, forKey: .is_liked)
+        try c.encode(is_saved, forKey: .is_saved)
+        try c.encode(is_reposted, forKey: .is_reposted)
+        try c.encode(created_at, forKey: .created_at)
+        try c.encodeIfPresent(video, forKey: .video)
+    }
 }
 
 struct OwnerProfileItemsPage: Codable {
     let items: [OwnerProfileItem]
     let next_cursor: String
     let has_more: Bool
+}
+
+struct OtherUserProfileDTO: Codable, Equatable {
+    let user_id: String
+    let full_name: String
+    let nickname: String
+    let username: String
+    let location: String
+    let bio: String
+    let avatar_fingerprint_hash: String
+    let avatar_url: String
+    let followers_count: Int64
+    let following_count: Int64
+    let subscribers_count: Int64
+    let posts_count: Int64
+    let is_following: Bool
+    let follows_me: Bool
+    let relationship: String
+    let is_blocked: Bool
+    let is_blocked_by: Bool
+    let is_muted: Bool
+    let background_photos: [BackgroundPhotoItem]
+
+    var safeDisplayName: String {
+        let nick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        return nick.isEmpty ? full_name : nick
+    }
+}
+
+struct ViewerNicknamesResponseDTO: Codable {
+    let nicknames: [String: String]
+}
+
+struct SetUserNicknameRequest: Codable {
+    let nickname: String
+}
+
+struct SetUserNicknameResponse: Codable {
+    let nickname: String
+}
+
+struct SubmitUserReportRequest: Codable {
+    let category: String
+    let sub_reason: String
+    let details: String
+}
+
+struct OtherUserConnectionsResponseDTO: Codable {
+    let contacts: [ContactUserItem]
 }
 
 struct PostEngageResponse: Codable {
@@ -260,6 +590,45 @@ struct NotificationItem: Codable, Identifiable, Equatable {
     let message: String
     let is_read: Bool
     let created_at: Int64
+}
+
+struct PrivacyOptionChoiceDTO: Codable, Equatable {
+    let value: String
+    let label: String
+    let enabled: Bool
+}
+
+struct PrivacySettingsPayload: Codable, Equatable {
+    var user_id: String = ""
+    var who_can_screenshot: String = "anyone"
+    var online_indicators: String = "anyone"
+    var typing_indicators: String = "anyone"
+    var read_receipts: Bool = true
+    var forward_message: String = "anyone"
+    var copy_messages: String = "everyone"
+    var save_media: String = "anyone"
+    var message_request: Bool = true
+    var call_permission: String = "everyone"
+    var change_theme_permission: String = "default"
+    var selected_theme_id: String = "classic_home"
+    var updated_at: String = ""
+    var available_options: [String: [PrivacyOptionChoiceDTO]]? = nil
+
+    static let defaultValue = PrivacySettingsPayload()
+}
+
+struct UpdatePrivacySettingsPayload: Codable {
+    var who_can_screenshot: String? = nil
+    var online_indicators: String? = nil
+    var typing_indicators: String? = nil
+    var read_receipts: Bool? = nil
+    var forward_message: String? = nil
+    var copy_messages: String? = nil
+    var save_media: String? = nil
+    var message_request: Bool? = nil
+    var call_permission: String? = nil
+    var change_theme_permission: String? = nil
+    var selected_theme_id: String? = nil
 }
 
 struct StreamVariantItem: Codable, Equatable {
@@ -703,10 +1072,251 @@ final class TelefamAPIClient {
         try await post(path: "/v1/conversations", body: ["title": title], token: token)
     }
 
+    func openDirectConversation(token: String, targetUserId: String) async throws -> ConversationItem {
+        struct Wrapper: Codable { let conversation: ConversationItem }
+        let res: Wrapper = try await post(path: "/v1/conversations/direct", body: ["target_user_id": targetUserId], token: token)
+        return res.conversation
+    }
+
     func listMessages(token: String, conversationId: String) async throws -> [ChatMessageItem] {
+        let res: MessagesPagePayloadIOS = try await get(path: "/v1/conversations/\(conversationId)/messages", token: token)
+        return res.messages
+    }
+
+    func listMessagesPaginated(token: String, conversationId: String, beforeMs: Int64? = nil, kind: String? = nil, limit: Int = 30) async throws -> MessagesPagePayloadIOS {
+        var items = [URLQueryItem(name: "limit", value: String(limit))]
+        if let beforeMs, beforeMs > 0 { items.append(URLQueryItem(name: "before_ms", value: String(beforeMs))) }
+        if let kind, !kind.isEmpty { items.append(URLQueryItem(name: "kind", value: kind)) }
+        return try await getWithQuery(path: "/v1/conversations/\(conversationId)/messages", items: items, token: token)
+    }
+
+    func ackConversationSeen(token: String, conversationId: String) async throws {
+        struct Req: Encodable { let seen: Bool }
+        let _: EmptyOKPayload = try await sendJSON(method: "POST", path: "/v1/conversations/\(conversationId)/ack", body: Req(seen: true), token: token)
+    }
+
+    func sendE2EEMessage(
+        token: String,
+        conversationId: String,
+        clientMutationId: String,
+        kind: String,
+        ciphertext: String,
+        header: TelefamSignalEngineIOS.E2EEHeaderIOS,
+        isViewOnce: Bool = false,
+        viewOnceTimerSec: Int = 0,
+        replyToMessageId: String? = nil,
+        replyToSenderName: String? = nil,
+        replyToPreview: String? = nil,
+        previewHint: String? = nil
+    ) async throws -> ChatMessageItem {
+        struct Req: Encodable {
+            let client_mutation_id: String
+            let kind: String
+            let e2ee_version: Int
+            let ciphertext: String
+            let e2ee_header: TelefamSignalEngineIOS.E2EEHeaderIOS
+            let is_view_once: Bool
+            let view_once_timer_sec: Int
+            let reply_to_message_id: String?
+            let reply_to_sender_name: String?
+            let reply_to_preview: String?
+            let preview_hint: String?
+        }
+        struct Wrapper: Codable { let message: ChatMessageItem }
+        let req = Req(
+            client_mutation_id: clientMutationId,
+            kind: kind,
+            e2ee_version: 3,
+            ciphertext: ciphertext,
+            e2ee_header: header,
+            is_view_once: isViewOnce,
+            view_once_timer_sec: viewOnceTimerSec,
+            reply_to_message_id: replyToMessageId,
+            reply_to_sender_name: replyToSenderName,
+            reply_to_preview: replyToPreview,
+            preview_hint: previewHint
+        )
+        let res: Wrapper = try await post(path: "/v1/conversations/\(conversationId)/messages", body: req, token: token)
+        return res.message
+    }
+
+    func toggleMessageReaction(token: String, messageId: String, emoji: String) async throws -> ReactionUpdatePayloadIOS {
+        let clean = messageId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? messageId
+        return try await sendJSON(method: "PUT", path: "/v1/messages/\(clean)/reaction", body: ["emoji": emoji], token: token)
+    }
+
+    func editMessage(
+        token: String,
+        messageId: String,
+        ciphertext: String,
+        header: TelefamSignalEngineIOS.E2EEHeaderIOS,
+        previewHint: String
+    ) async throws -> ChatMessageItem {
+        struct Req: Encodable {
+            let body: String
+            let ciphertext: String
+            let is_e2ee: Bool
+            let e2ee_version: Int
+            let e2ee_header: TelefamSignalEngineIOS.E2EEHeaderIOS
+            let preview_hint: String
+        }
+        struct Wrapper: Codable { let message: ChatMessageItem }
+        let clean = messageId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? messageId
+        let req = Req(
+            body: "",
+            ciphertext: ciphertext,
+            is_e2ee: true,
+            e2ee_version: 3,
+            e2ee_header: header,
+            preview_hint: previewHint
+        )
+        let res: Wrapper = try await sendJSON(method: "PATCH", path: "/v1/messages/\(clean)", body: req, token: token)
+        return res.message
+    }
+
+    func deleteMessageScoped(token: String, messageId: String, scope: String) async throws -> DeleteMessageResultPayloadIOS {
+        let clean = messageId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? messageId
+        guard var comps = URLComponents(url: baseURL.appendingPathComponent("/v1/messages/\(clean)"), resolvingAgainstBaseURL: false) else {
+            throw TelefamAPIError.sanitized(TelefamCoreBridge.sanitizeError(httpStatus: 400))
+        }
+        comps.queryItems = [URLQueryItem(name: "scope", value: scope)]
+        guard let url = comps.url else {
+            throw TelefamAPIError.sanitized(TelefamCoreBridge.sanitizeError(httpStatus: 400))
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "DELETE"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await perform(req)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            throw Self.mapHTTPError(code)
+        }
+        return try JSONDecoder().decode(DeleteMessageResultPayloadIOS.self, from: data)
+    }
+
+    func pinConversationMessage(token: String, conversationId: String, messageId: String) async throws -> PinConversationResultPayloadIOS {
+        let clean = conversationId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? conversationId
+        return try await sendJSON(
+            method: "POST",
+            path: "/v1/conversations/\(clean)/pin",
+            body: ["message_id": messageId],
+            token: token
+        )
+    }
+
+    func forwardMessage(token: String, sourceMessageId: String, targets: [ForwardTargetRequestIOS]) async throws -> [ChatMessageItem] {
+        struct Req: Encodable { let targets: [ForwardTargetRequestIOS] }
         struct Wrapper: Codable { let messages: [ChatMessageItem]? }
-        let res: Wrapper = try await get(path: "/v1/conversations/\(conversationId)/messages", token: token)
+        let clean = sourceMessageId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sourceMessageId
+        let res: Wrapper = try await sendJSON(
+            method: "POST",
+            path: "/v1/messages/\(clean)/forward",
+            body: Req(targets: targets),
+            token: token
+        )
         return res.messages ?? []
+    }
+
+    func sendVoiceNote(
+        token: String,
+        conversationId: String,
+        clientMutationId: String,
+        audioBase64: String,
+        durationMs: Int,
+        isViewOnce: Bool,
+        viewOnceTimerSec: Int,
+        ciphertext: String,
+        header: TelefamSignalEngineIOS.E2EEHeaderIOS
+    ) async throws -> ChatMessageItem {
+        struct Req: Encodable {
+            let client_mutation_id: String
+            let audio_base64: String
+            let duration_ms: Int
+            let is_view_once: Bool
+            let view_once_timer_sec: Int
+            let e2ee_version: Int
+            let ciphertext: String
+            let e2ee_header: TelefamSignalEngineIOS.E2EEHeaderIOS
+        }
+        struct Wrapper: Codable { let message: ChatMessageItem }
+        let req = Req(
+            client_mutation_id: clientMutationId,
+            audio_base64: audioBase64,
+            duration_ms: durationMs,
+            is_view_once: isViewOnce,
+            view_once_timer_sec: viewOnceTimerSec,
+            e2ee_version: 3,
+            ciphertext: ciphertext,
+            e2ee_header: header
+        )
+        let res: Wrapper = try await post(path: "/v1/conversations/\(conversationId)/voice", body: req, token: token)
+        return res.message
+    }
+
+    func downloadVoiceNote(token: String, messageId: String) async throws -> VoiceDownloadPayloadIOS {
+        try await get(path: "/v1/messages/\(messageId)/voice", token: token)
+    }
+
+    func consumeViewOnceVoice(token: String, messageId: String) async throws {
+        let _: EmptyOKPayload = try await sendNoBody(method: "POST", path: "/v1/messages/\(messageId)/consume-view-once", token: token)
+    }
+
+    func updateConversationMember(token: String, conversationId: String, patch: [String: Bool]) async throws {
+        let _: EmptyOKPayload = try await sendJSON(method: "PATCH", path: "/v1/conversations/\(conversationId)/member", body: patch, token: token)
+    }
+
+    func bulkConversationAction(token: String, conversationIds: [String], action: String) async throws {
+        struct Req: Encodable { let conversation_ids: [String]; let action: String }
+        let _: EmptyOKPayload = try await sendJSON(method: "POST", path: "/v1/conversations/bulk", body: Req(conversation_ids: conversationIds, action: action), token: token)
+    }
+
+    func updateConversationTheme(token: String, conversationId: String, themeId: String, bubbleColorHex: String) async throws {
+        let _: EmptyOKPayload = try await sendJSON(
+            method: "PATCH",
+            path: "/v1/conversations/\(conversationId)/theme",
+            body: ["theme_id": themeId, "bubble_color_hex": bubbleColorHex],
+            token: token
+        )
+    }
+
+    func reportScreenshotAttempt(token: String, conversationId: String) async throws {
+        let _: EmptyOKPayload = try await sendNoBody(method: "POST", path: "/v1/conversations/\(conversationId)/screenshot-flagged", token: token)
+    }
+
+    func uploadE2EEBundle(token: String, payload: E2EEBundleUploadPayloadIOS) async throws {
+        let _: EmptyOKPayload = try await sendJSON(method: "PUT", path: "/v1/e2ee/keys/bundle", body: payload, token: token)
+    }
+
+    func claimE2EEBundle(token: String, peerUserId: String) async throws -> E2EEBundleClaimedPayloadIOS {
+        try await get(path: "/v1/e2ee/keys/bundle/\(peerUserId)", token: token)
+    }
+
+    func listStickers(token: String, kind: String, query: String, cursor: String, limit: Int = 24) async throws -> StickersPagePayloadIOS {
+        var items = [
+            URLQueryItem(name: "kind", value: kind),
+            URLQueryItem(name: "limit", value: String(limit))
+        ]
+        if !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
+        if !cursor.isEmpty { items.append(URLQueryItem(name: "cursor", value: cursor)) }
+        return try await getWithQuery(path: "/v1/stickers", items: items, token: token)
+    }
+
+    func registerPushToken(token: String, fcmToken: String) async throws {
+        let _: EmptyOKPayload = try await sendJSON(
+            method: "POST",
+            path: "/v1/devices/push-token",
+            body: ["platform": "ios", "token": fcmToken],
+            token: token
+        )
+    }
+
+    func webSocketURL(token: String) -> URL? {
+        guard var comps = URLComponents(url: baseURL.appendingPathComponent("/v1/ws"), resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        comps.scheme = (comps.scheme?.lowercased() == "https") ? "wss" : "ws"
+        comps.queryItems = [URLQueryItem(name: "token", value: token)]
+        return comps.url
     }
 
     func listContacts(token: String, filter: String, query: String, cursor: String, limit: Int = 30) async throws -> ContactsPagePayload {
@@ -1004,6 +1614,79 @@ final class TelefamAPIClient {
         try await get(path: "/v1/me/safety", token: token)
     }
 
+    // MARK: - Other User Profile, Nicknames & Reports
+
+    func fetchViewerNicknames(token: String) async throws -> [String: String] {
+        let res: ViewerNicknamesResponseDTO = try await get(path: "/v1/profile/nicknames", token: token)
+        return res.nicknames
+    }
+
+    func fetchOtherUserProfile(token: String, userId: String) async throws -> OtherUserProfileDTO {
+        let clean = userId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? userId
+        return try await get(path: "/v1/users/\(clean)/profile", token: token)
+    }
+
+    func fetchOtherUserItems(
+        token: String,
+        userId: String,
+        tab: String,
+        cursor: String = "",
+        limit: Int = 24
+    ) async throws -> OwnerProfileItemsPage {
+        let clean = userId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? userId
+        return try await getWithQuery(path: "/v1/users/\(clean)/items", items: [
+            URLQueryItem(name: "tab", value: tab),
+            URLQueryItem(name: "cursor", value: cursor),
+            URLQueryItem(name: "limit", value: String(limit))
+        ], token: token)
+    }
+
+    func fetchOtherUserConnections(token: String, userId: String, kind: String) async throws -> [ContactUserItem] {
+        let clean = userId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? userId
+        let res: OtherUserConnectionsResponseDTO = try await getWithQuery(
+            path: "/v1/users/\(clean)/connections",
+            items: [URLQueryItem(name: "kind", value: kind)],
+            token: token
+        )
+        return res.contacts
+    }
+
+    func setUserNickname(token: String, userId: String, nickname: String) async throws -> String {
+        let clean = userId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? userId
+        let res: SetUserNicknameResponse = try await sendJSON(
+            method: "PUT",
+            path: "/v1/users/\(clean)/nickname",
+            body: SetUserNicknameRequest(nickname: nickname),
+            token: token
+        )
+        return res.nickname
+    }
+
+    func deleteUserNickname(token: String, userId: String) async throws {
+        let clean = userId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? userId
+        let _: EmptyOKPayload = try await sendNoBody(
+            method: "DELETE",
+            path: "/v1/users/\(clean)/nickname",
+            token: token
+        )
+    }
+
+    func submitUserReport(
+        token: String,
+        userId: String,
+        category: String,
+        subReason: String,
+        details: String
+    ) async throws {
+        let clean = userId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? userId
+        let _: EmptyOKPayload = try await sendJSON(
+            method: "POST",
+            path: "/v1/users/\(clean)/report",
+            body: SubmitUserReportRequest(category: category, sub_reason: subReason, details: details),
+            token: token
+        )
+    }
+
     func getHashtagDiscovery(token: String, tag: String, cursor: String = "", limit: Int = 21) async throws -> HashtagDiscoveryPayload {
         let clean = tag.replacingOccurrences(of: "#", with: "")
             .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? tag
@@ -1035,6 +1718,16 @@ final class TelefamAPIClient {
 
     func deleteSearchHistoryItem(token: String, id: String) async throws {
         let _: EmptyOKPayload = try await sendNoBody(method: "DELETE", path: "/v1/search/history/\(id)", token: token)
+    }
+
+    // MARK: - Privacy Settings & Chat Themes
+
+    func fetchPrivacySettings(token: String) async throws -> PrivacySettingsPayload {
+        try await get(path: "/v1/privacy/settings", token: token)
+    }
+
+    func updatePrivacySettings(token: String, payload: UpdatePrivacySettingsPayload) async throws -> PrivacySettingsPayload {
+        try await sendJSON(method: "PUT", path: "/v1/privacy/settings", body: payload, token: token)
     }
 
     private struct EmptyOKPayload: Decodable {

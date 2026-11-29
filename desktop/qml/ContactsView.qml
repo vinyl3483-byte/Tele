@@ -98,40 +98,58 @@ Item {
                             anchors.rightMargin: 16
                             spacing: 12
 
-                            Rectangle {
-                                Layout.preferredWidth: 48
-                                Layout.preferredHeight: 48
-                                radius: 24
-                                color: telefam.isDarkTheme ? "#162B3D" : "#EAF2FA"
+                            readonly property string shownContactName: telefam.displayNameForUser(modelData.user_id || "", modelData.full_name || "")
 
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: contactsRoot.computeInitials(modelData.full_name)
-                                    font.pixelSize: 15
-                                    font.bold: true
-                                    color: telefam.isDarkTheme ? "#5FA8E8" : "#1D4ED8"
-                                }
-                            }
-
-                            ColumnLayout {
+                            Item {
                                 Layout.fillWidth: true
-                                spacing: 2
+                                Layout.fillHeight: true
 
-                                Text {
-                                    text: modelData.full_name || ""
-                                    font.pixelSize: 15
-                                    font.bold: true
-                                    color: inkCol
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
+                                RowLayout {
+                                    anchors.fill: parent
+                                    spacing: 12
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 48
+                                        Layout.preferredHeight: 48
+                                        radius: 24
+                                        color: telefam.isDarkTheme ? "#162B3D" : "#EAF2FA"
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: contactsRoot.computeInitials(shownContactName)
+                                            font.pixelSize: 15
+                                            font.bold: true
+                                            color: telefam.isDarkTheme ? "#5FA8E8" : "#1D4ED8"
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+
+                                        Text {
+                                            text: shownContactName
+                                            font.pixelSize: 15
+                                            font.bold: true
+                                            color: inkCol
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+
+                                        Text {
+                                            text: contactsRoot.formatHandle(modelData.username, modelData.location)
+                                            font.pixelSize: 13
+                                            color: subCol
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+                                    }
                                 }
 
-                                Text {
-                                    text: contactsRoot.formatHandle(modelData.username, modelData.location)
-                                    font.pixelSize: 13
-                                    color: subCol
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: telefam.openUserProfile(modelData.user_id || "")
                                 }
                             }
 

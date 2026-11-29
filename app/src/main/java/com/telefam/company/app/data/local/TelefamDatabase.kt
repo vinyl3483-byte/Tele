@@ -18,7 +18,8 @@ import kotlinx.coroutines.flow.Flow
 data class ConversationEntity(
     @PrimaryKey val id: String,
     val titleEncrypted: String,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    val metaEncrypted: String = ""
 )
 
 @Entity(tableName = "messages")
@@ -29,7 +30,8 @@ data class MessageEntity(
     val clientMutationId: String,
     val bodyEncrypted: String,
     val createdAtMs: Long,
-    val isPendingSync: Boolean
+    val isPendingSync: Boolean,
+    val metaEncrypted: String = ""
 )
 
 @Entity(tableName = "outbox_mutations")
@@ -206,7 +208,7 @@ interface TelefamDao {
         QueuedPostEntity::class,
         CachedFeedVideoEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class TelefamDatabase : RoomDatabase() {
@@ -269,13 +271,20 @@ abstract class TelefamDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `conversations` ADD COLUMN `metaEncrypted` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `metaEncrypted` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun create(context: Context): TelefamDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 TelefamDatabase::class.java,
                 "telefam_encrypted.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
         }
     }

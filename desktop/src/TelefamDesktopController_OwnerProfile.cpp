@@ -288,10 +288,15 @@ void TelefamDesktopController::loadOwnerProfileItemsInternal(const QString& tab)
             QVariantList items;
             for (const auto& v : arr) {
                 QVariantMap m = v.toObject().toVariantMap();
+                if (m.value("post_type").toString().isEmpty() && !m.value("media_type").toString().isEmpty()) {
+                    m.insert("post_type", m.value("media_type").toString());
+                }
                 const QString thumb = resolveMediaUrl(m.value("thumbnail_url").toString());
                 m.insert("resolved_thumbnail_url", thumb);
                 QStringList resolvedUrls;
-                for (const auto& mu : m.value("media_urls").toStringList()) {
+                QStringList rawUrls = m.value("photo_urls").toStringList();
+                if (rawUrls.isEmpty()) rawUrls = m.value("media_urls").toStringList();
+                for (const auto& mu : rawUrls) {
                     resolvedUrls.append(resolveMediaUrl(mu));
                 }
                 m.insert("resolved_media_urls", resolvedUrls);

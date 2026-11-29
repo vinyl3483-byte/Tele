@@ -27,7 +27,7 @@ struct WorkspaceView: View {
             VStack(spacing: 0) {
                 if viewModel.activeTab == .contacts {
                     ContactsTopBarView(viewModel: viewModel, networkQuality: network.quality)
-                } else if !isFeedsTab && !isProfileTab {
+                } else if !isFeedsTab && !isProfileTab && !(viewModel.activeTab == .chats && viewModel.selectedConversationId != nil) {
                     topBar
                 }
 
@@ -71,11 +71,11 @@ struct WorkspaceView: View {
                         }
                     }
                 }
-                .clipShape(TopRoundedShape(radius: (viewModel.activeTab == .contacts || isFeedsTab || isProfileTab) ? 0 : 24))
+                .clipShape(TopRoundedShape(radius: (viewModel.activeTab == .contacts || isFeedsTab || isProfileTab || (viewModel.activeTab == .chats && viewModel.selectedConversationId != nil)) ? 0 : 24))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(
-                (isFeedsTab ? Color.black : (isProfileTab ? TelefamColors.background(isDark: isDark) : brandRed))
+                (isFeedsTab ? Color.black : ((isProfileTab || (viewModel.activeTab == .chats && viewModel.selectedConversationId != nil)) ? TelefamColors.background(isDark: isDark) : brandRed))
                     .ignoresSafeArea(edges: .top)
             )
 
@@ -90,27 +90,46 @@ struct WorkspaceView: View {
                 FeedSearchView(viewModel: viewModel, networkQuality: network.quality)
                     .zIndex(20)
             }
+            if !viewModel.otherProfileStack.isEmpty {
+                OtherProfileView(
+                    viewModel: viewModel,
+                    networkQuality: network.quality,
+                    isRegularWidth: sizeClass == .regular
+                )
+                .zIndex(21)
+                .transition(.move(edge: .trailing))
+            }
             if let tag = viewModel.activeHashtagTag {
                 HashtagDiscoveryView(tag: tag, viewModel: viewModel, networkQuality: network.quality)
-                    .zIndex(21)
+                    .zIndex(22)
             }
             if let audioId = viewModel.activeAudioId {
                 AudioDiscoveryView(audioId: audioId, viewModel: viewModel, networkQuality: network.quality)
-                    .zIndex(22)
+                    .zIndex(23)
             }
             if viewModel.showModalFeedPlayer {
                 FeedModalPlayerView(viewModel: viewModel, networkQuality: network.quality)
-                    .zIndex(23)
+                    .zIndex(24)
             }
             if viewModel.showLiveComingSoon {
                 LiveComingSoonView {
                     viewModel.showLiveComingSoon = false
                     viewModel.resumeMainFeedIfVisible(quality: network.quality)
                 }
-                .zIndex(24)
+                .zIndex(25)
+            }
+            if viewModel.isPrivacySettingsOpen {
+                PrivacySettingsView(viewModel: viewModel)
+                    .zIndex(26)
+                    .transition(.move(edge: .trailing))
+            }
+            if viewModel.isThemeSelectorOpen {
+                ThemeSelectorView(viewModel: viewModel)
+                    .zIndex(27)
+                    .transition(.move(edge: .bottom))
             }
 
-            if let activeToast = viewModel.contactsToastMessage ?? viewModel.ownerProfileToast {
+            if let activeToast = viewModel.chatToastMessage ?? viewModel.otherProfileToast ?? viewModel.contactsToastMessage ?? viewModel.ownerProfileToast {
                 Text(activeToast)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.white)
@@ -247,6 +266,9 @@ struct WorkspaceView: View {
                 Button("Edit profile") {
                     viewModel.openEditProfile()
                 }
+                Button("Privacy Settings") {
+                    viewModel.openPrivacySettings()
+                }
                 Divider()
                 Button("Sign out", role: .destructive) {
                     viewModel.signOut()
@@ -295,34 +317,73 @@ struct WorkspaceView: View {
     private var chatsMainContent: some View {
         if let convId = viewModel.selectedConversationId,
            let conv = viewModel.conversations.first(where: { $0.id == convId }) {
-            chatThreadView(conv)
+            ChatThreadView(
+                viewModel: viewModel,
+                conversation: conv,
+                isRegularWidth: sizeClass == .regular,
+                onOpenPeerProfile: { peerId in
+                    viewModel.openOtherProfile(userId: peerId, source: .chats)
+                },
+                onCloseThread: {
+                    viewModel.selectedConversationId = nil
+                }
+            )
         } else if viewModel.filteredConversations.isEmpty {
             emptyStateView
         } else {
-            List(viewModel.filteredConversations) { conv in
-                Button {
-                    viewModel.selectedConversationId = conv.id
-                    Task { await viewModel.syncAll(quality: network.quality) }
-                } label: {
-                    HStack(spacing: 12) {
-                        Circle()
-                            .fill(brandRed.opacity(0.14))
-                            .frame(width: 42, height: 42)
-                            .overlay(
-                                Text(String(conv.title.prefix(1)).uppercased())
-                                    .font(.headline)
-                                    .foregroundColor(brandRed)
-                            )
-                        Text(conv.title)
-                            .font(.body.weight(.semibold))
+            VStack(spacing: 0) {
+                if !viewModel.selectedConversationIds.isEmpty {
+                    HStack(spacing: 10) {
+                        Text("\(viewModel.selectedConversationIds.count) selected")
+                            .font(.subheadline.weight(.semibold))
                             .foregroundColor(TelefamColors.inkPrimary(isDark: isDark))
+                        Spacer()
+                        Button("Archive") {
+                            Task { await viewModel.performBulkConversationAction(action: "archive") }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(TelefamColors.inkPrimary(isDark: isDark))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                        .background(TelefamColors.surface(isDark: isDark))
+                        .clipShape(Capsule())
+
+                        Button("Delete") {
+                            Task { await viewModel.performBulkConversationAction(action: "delete") }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                        .background(brandRed)
+                        .clipShape(Capsule())
+
+                        Button("Cancel") {
+                            viewModel.selectedConversationIds.removeAll()
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(TelefamColors.surface(isDark: isDark))
+                }
+
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(viewModel.filteredConversations) { conv in
+                            homeConversationRow(conv)
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
                     }
                     .padding(.vertical, 6)
+                    .padding(.bottom, sizeClass == .regular ? 24 : 88)
                 }
-                .listRowBackground(TelefamColors.surface(isDark: isDark))
+                .refreshable {
+                    await viewModel.syncAll(quality: network.quality)
+                }
+                .animation(.spring(response: 0.34, dampingFraction: 0.84), value: viewModel.filteredConversations.map(\.id))
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
             .overlay(alignment: .bottomTrailing) {
                 Button {
                     showNewChatSheet = true
@@ -336,8 +397,167 @@ struct WorkspaceView: View {
                         .shadow(radius: 6)
                 }
                 .padding(.trailing, 18)
-                .padding(.bottom, 82)
+                .padding(.bottom, sizeClass == .regular ? 24 : 82)
             }
+        }
+    }
+
+    private func homeConversationRow(_ conv: ConversationItem) -> some View {
+        let isMarkMode = !viewModel.selectedConversationIds.isEmpty
+        let isMarked = viewModel.selectedConversationIds.contains(conv.id)
+        let title: String = {
+            if let pid = conv.peer_user_id, let nick = viewModel.viewerNicknames[pid], !nick.isEmpty {
+                return nick
+            }
+            return conv.title
+        }()
+        let isTyping = conv.allow_typing_indicators != false &&
+            viewModel.privacySettings.typing_indicators.lowercased() != "nobody" &&
+            viewModel.typingConversations[conv.id] != nil
+        let showOnline = conv.peer_online == true &&
+            conv.allow_online != false &&
+            viewModel.privacySettings.online_indicators.lowercased() != "nobody"
+        let unreadCount = max(conv.unread_count ?? 0, (conv.manual_unread == true ? 1 : 0))
+        let isLastOutgoing = conv.last_message_sender_id == viewModel.session?.user_id
+        let previewText = isTyping ? "typing..." : (conv.last_message_preview ?? "Tap to start encrypted chat")
+
+        return Button {
+            if isMarkMode {
+                if isMarked { viewModel.selectedConversationIds.remove(conv.id) }
+                else { viewModel.selectedConversationIds.insert(conv.id) }
+            } else {
+                Task { await viewModel.selectConversation(conv.id) }
+            }
+        } label: {
+            HStack(spacing: 12) {
+                if isMarkMode {
+                    Image(systemName: isMarked ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 20))
+                        .foregroundColor(isMarked ? brandRed : TelefamColors.inkSecondary(isDark: isDark))
+                }
+
+                ZStack(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(brandRed.opacity(0.15))
+                        .frame(width: 50, height: 50)
+                        .overlay(
+                            Text(String(title.prefix(2)).uppercased())
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(brandRed)
+                        )
+                    if showOnline {
+                        Circle()
+                            .fill(Color(hex: 0x22C55E))
+                            .frame(width: 12, height: 12)
+                            .overlay(Circle().stroke(TelefamColors.background(isDark: isDark), lineWidth: 2))
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.body.weight(.semibold))
+                            .foregroundColor(TelefamColors.inkPrimary(isDark: isDark))
+                            .lineLimit(1)
+                        if conv.is_pinned == true {
+                            Image(systemName: "pin.fill")
+                                .font(.caption2)
+                                .foregroundColor(brandRed)
+                        }
+                        if conv.is_muted == true {
+                            Image(systemName: "bell.slash.fill")
+                                .font(.caption2)
+                                .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
+                        }
+                        Spacer()
+                        if isLastOutgoing, let st = conv.last_message_status {
+                            homeRowStatusBadge(status: st, conv: conv, initial: String(title.prefix(1)))
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        Text(previewText)
+                            .font(.subheadline)
+                            .foregroundColor(isTyping ? Color(hex: 0x38BDF8) : TelefamColors.inkSecondary(isDark: isDark))
+                            .lineLimit(1)
+                        Spacer()
+                        if unreadCount > 0 {
+                            Text("\(unreadCount)")
+                                .font(.caption2.weight(.bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(conv.is_muted == true ? TelefamColors.inkSecondary(isDark: isDark) : brandRed)
+                                .clipShape(Capsule())
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(isMarked ? brandRed.opacity(0.09) : TelefamColors.surface(isDark: isDark).opacity(0.55))
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(conv.is_pinned == true ? "Unpin" : "Pin") {
+                Task { await viewModel.performConversationMemberAction(convId: conv.id, action: "pin", value: !(conv.is_pinned ?? false)) }
+            }
+            Button(conv.is_muted == true ? "Unmute" : "Mute") {
+                Task { await viewModel.performConversationMemberAction(convId: conv.id, action: "mute", value: !(conv.is_muted ?? false)) }
+            }
+            if unreadCount > 0 {
+                Button("Mark as Read") {
+                    Task {
+                        await viewModel.performConversationMemberAction(convId: conv.id, action: "unread", value: false)
+                        await viewModel.ackConversationSeen(conv.id)
+                    }
+                }
+            } else {
+                Button("Mark Unread") {
+                    Task { await viewModel.performConversationMemberAction(convId: conv.id, action: "unread", value: true) }
+                }
+            }
+            Button("Archive") {
+                Task { await viewModel.performConversationMemberAction(convId: conv.id, action: "archive", value: true) }
+            }
+            Button("Change Theme") {
+                viewModel.selectedConversationId = conv.id
+                viewModel.openThemeSelector()
+            }
+            Button(isMarked ? "Unmark" : "Mark (Select Multiple)") {
+                if isMarked { viewModel.selectedConversationIds.remove(conv.id) }
+                else { viewModel.selectedConversationIds.insert(conv.id) }
+            }
+            Divider()
+            Button("Delete", role: .destructive) {
+                Task { await viewModel.performConversationMemberAction(convId: conv.id, action: "delete", value: true) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func homeRowStatusBadge(status: String, conv: ConversationItem, initial: String) -> some View {
+        let canSeeReceipts = viewModel.privacySettings.read_receipts && (conv.allow_read_receipts != false)
+        let effective = (!canSeeReceipts && status == "seen") ? "delivered" : status
+        switch effective {
+        case "sending":
+            Image(systemName: "clock")
+                .font(.caption2)
+                .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
+        case "delivered":
+            ZStack {
+                Circle().fill(brandRed).frame(width: 13, height: 13)
+                Image(systemName: "checkmark").font(.system(size: 7.5, weight: .bold)).foregroundColor(.white)
+            }
+        case "seen":
+            Circle()
+                .fill(Color(hex: 0x38BDF8))
+                .frame(width: 14, height: 14)
+                .overlay(Text(initial.uppercased()).font(.system(size: 7.5, weight: .bold)).foregroundColor(.white))
+        default:
+            Image(systemName: "checkmark")
+                .font(.caption2.weight(.bold))
+                .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
         }
     }
 
@@ -720,92 +940,7 @@ struct WorkspaceView: View {
         }
     }
 
-    private func chatThreadView(_ conv: ConversationItem) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    viewModel.selectedConversationId = nil
-                } label: {
-                    ArrowLeftVectorIcon()
-                        .stroke(TelefamColors.inkPrimary(isDark: isDark), style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round))
-                        .frame(width: 22, height: 22)
-                        .frame(width: TelefamMetrics.topIconTouch, height: TelefamMetrics.topIconTouch)
-                }
-                Text(conv.title)
-                    .font(.headline)
-                    .foregroundColor(TelefamColors.inkPrimary(isDark: isDark))
-                    .lineLimit(1)
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
 
-            Rectangle()
-                .fill(TelefamColors.border(isDark: isDark))
-                .frame(height: 1)
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(viewModel.messages) { msg in
-                        let isMine = msg.sender_id == viewModel.session?.user_id
-                        HStack {
-                            if isMine { Spacer() }
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(msg.body)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 10)
-                                    .background(isMine ? brandRed : TelefamColors.surface(isDark: isDark))
-                                    .foregroundColor(isMine ? .white : TelefamColors.inkPrimary(isDark: isDark))
-                                    .cornerRadius(16)
-                                if isMine {
-                                    Text(msg.isPendingSync ? "Queued" : "Sent")
-                                        .font(.caption2)
-                                        .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
-                                }
-                            }
-                            if !isMine { Spacer() }
-                        }
-                    }
-                }
-                .padding()
-            }
-
-            Rectangle()
-                .fill(TelefamColors.border(isDark: isDark))
-                .frame(height: 1)
-
-            HStack(spacing: 8) {
-                TextField("Write a message", text: $messageDraft)
-                    .foregroundColor(TelefamColors.inkPrimary(isDark: isDark))
-                    .padding(.horizontal, 16)
-                    .frame(height: 48)
-                    .background(TelefamColors.surface(isDark: isDark))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24)
-                            .stroke(TelefamColors.border(isDark: isDark), lineWidth: 1)
-                    )
-                    .cornerRadius(24)
-
-                Button {
-                    let text = messageDraft
-                    messageDraft = ""
-                    Task { await viewModel.sendMessageOfflineFirst(conversationId: conv.id, body: text) }
-                } label: {
-                    PaperPlaneSendVectorIcon()
-                        .fill(Color.white)
-                        .frame(width: 20, height: 20)
-                        .frame(width: 48, height: 48)
-                        .background(brandRed)
-                        .clipShape(Circle())
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-        }
-        .telefamSwipeBack(enabled: sizeClass != .regular) {
-            viewModel.selectedConversationId = nil
-        }
-    }
 
     private var bottomBar: some View {
         let chatsActive = viewModel.activeTab == .chats

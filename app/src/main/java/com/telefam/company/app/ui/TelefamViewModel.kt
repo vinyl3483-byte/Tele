@@ -29,7 +29,9 @@ import com.telefam.company.app.network.MyProfileDto
 import com.telefam.company.app.network.NotificationDto
 import com.telefam.company.app.network.OtherUserProfileDto
 import com.telefam.company.app.network.OwnerProfileItemDto
+import com.telefam.company.app.network.PrivacySettingsDto
 import com.telefam.company.app.network.ProfileSetupRequest
+import com.telefam.company.app.network.UpdatePrivacySettingsRequest
 import com.telefam.company.app.ui.theme.PostFontStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -309,18 +311,24 @@ data class TelefamUiState(
     val isLoadingFeed: Boolean = false,
     val notifications: List<NotificationDto> = emptyList(),
     val isLoadingNotifications: Boolean = false,
-    val postComposer: PostComposerState = PostComposerState()
+    val postComposer: PostComposerState = PostComposerState(),
+    val privacySettings: PrivacySettingsDto = PrivacySettingsDto(),
+    val isPrivacySettingsOpen: Boolean = false,
+    val isThemeSelectorOpen: Boolean = false,
+    val privacyToastMessage: String? = null,
+    val chatState: ChatFeatureUiState = ChatFeatureUiState()
 )
 
 class TelefamViewModel(
-    private val repository: TelefamRepository,
+    internal val repository: TelefamRepository,
     feedRepository: FeedRepository,
     networkMonitor: AndroidNetworkMonitor,
     private val feedPlayerController: FeedPlayerController
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(TelefamUiState())
+    internal val _uiState = MutableStateFlow(TelefamUiState())
     val uiState: StateFlow<TelefamUiState> = _uiState.asStateFlow()
+    internal val chatRuntime = ChatViewModelRuntime(repository.appContext)
 
     val deviceDisplayName: String = repository.deviceIdentity.deviceName
     val networkQuality: StateFlow<NetworkQuality> = networkMonitor.quality
@@ -387,6 +395,7 @@ class TelefamViewModel(
     private var mediaPlayer: MediaPlayer? = null
 
     init {
+        initChatSubsystem()
         viewModelScope.launch {
             val saved = repository.loadEncryptedSession()
             val dark = repository.loadThemeDark()
@@ -400,6 +409,7 @@ class TelefamViewModel(
             val cachedFeed = repository.loadCachedFeedPosts()
             val cachedNotifs = repository.loadCachedNotifications()
             val cachedNicknames = repository.loadCachedViewerNicknames()
+            val cachedPrivacy = repository.loadCachedPrivacySettings() ?: PrivacySettingsDto()
             feedController.updateViewerNicknames(cachedNicknames)
             val prefill = saved?.let { seedProfileSetup(it.email, suggestedIso) }
                 ?: ProfileSetupState(countryIso = suggestedIso)
@@ -417,14 +427,17 @@ class TelefamViewModel(
                     otherProfile = it.otherProfile.copy(viewerNicknames = cachedNicknames),
                     feedPosts = cachedFeed,
                     notifications = cachedNotifs,
+                    privacySettings = cachedPrivacy,
                     profileSetup = prefill
                 )
             }
             if (saved != null && saved.profileCompleted) {
+                onChatSessionActive()
                 repository.syncPendingAndRefresh(networkQuality.value, _uiState.value.selectedConversationId)
                 refreshViewerNicknames()
                 refreshContacts(reset = true)
                 refreshMyProfile()
+                refreshPrivacySettings()
                 loadOwnerProfileItems(_uiState.value.ownerProfile.activeCategory)
                 refreshFeedPosts()
                 feedController.loadInitialFromCacheAndRefresh(true)
@@ -438,6 +451,7 @@ class TelefamViewModel(
             networkQuality.collectLatest { quality ->
                 val s = _uiState.value.session
                 if (quality == NetworkQuality.ONLINE && s != null && s.profileCompleted) {
+                    onChatSessionActive()
                     repository.syncPendingAndRefresh(quality, _uiState.value.selectedConversationId)
                     refreshViewerNicknames()
                     refreshContacts(reset = true)
@@ -453,16 +467,21 @@ class TelefamViewModel(
 
     override fun onCleared() {
         stopSongPreviewInternal()
+        disconnectChatSubsystem()
         feedPlayerController.pause()
         super.onCleared()
     }
 
     fun setAppForeground(foreground: Boolean) {
+        _uiState.update { it.copy(chatState = it.chatState.copy(isAppForeground = foreground)) }
         val activeTab = _uiState.value.activeTab
         val modalOpen = feedController.state.value.modalPlayer.isOpen
         if (!foreground) {
             feedPlayerController.setAppForeground(false)
         } else {
+            if (_uiState.value.session?.profileCompleted == true) {
+                onChatSessionActive()
+            }
             feedPlayerController.setAppForeground(
                 activeTab == HomeTab.FEEDS || modalOpen
             )
@@ -539,6 +558,7 @@ class TelefamViewModel(
                         )
                     }
                     if (sess.profileCompleted) {
+                        onChatSessionActive()
                         repository.syncPendingAndRefresh(networkQuality.value, null)
                         feedController.loadInitialFromCacheAndRefresh(true)
                     }
@@ -566,6 +586,7 @@ class TelefamViewModel(
                         )
                     }
                     if (sess.profileCompleted) {
+                        onChatSessionActive()
                         repository.syncPendingAndRefresh(networkQuality.value, null)
                         feedController.loadInitialFromCacheAndRefresh(true)
                     }
@@ -714,8 +735,10 @@ class TelefamViewModel(
                             profileSetup = it.profileSetup.copy(isSubmitting = false)
                         )
                     }
+                    onChatSessionActive()
                     repository.syncPendingAndRefresh(networkQuality.value, null)
                     refreshMyProfile()
+                    refreshPrivacySettings()
                 }
                 is RepoResult.Failure -> {
                     _uiState.update {
@@ -766,6 +789,7 @@ class TelefamViewModel(
             refreshContacts(reset = true)
             refreshFeedPosts()
             refreshMyProfile()
+            refreshPrivacySettings()
             refreshNotifications()
             if (networkQuality.value == NetworkQuality.ONLINE) {
                 repository.flushQueuedPosts()
@@ -1874,12 +1898,7 @@ class TelefamViewModel(
     }
 
     fun selectConversation(conversationId: String?) {
-        _uiState.update { it.copy(selectedConversationId = conversationId) }
-        if (conversationId != null) {
-            viewModelScope.launch {
-                repository.syncPendingAndRefresh(networkQuality.value, conversationId)
-            }
-        }
+        selectConversationChat(conversationId)
     }
 
     fun createConversation(title: String) {
@@ -1892,10 +1911,7 @@ class TelefamViewModel(
     }
 
     fun sendMessage(body: String) {
-        val cid = _uiState.value.selectedConversationId ?: return
-        viewModelScope.launch {
-            repository.sendMessageOfflineFirst(cid, body, networkQuality.value)
-        }
+        sendE2EEMessageChat(body, "text")
     }
 
     fun deleteMessage(messageId: String) {
@@ -2384,9 +2400,88 @@ class TelefamViewModel(
         }
     }
 
+    fun openPrivacySettings() {
+        _uiState.update { it.copy(isPrivacySettingsOpen = true, isThemeSelectorOpen = false) }
+        refreshPrivacySettings()
+    }
+
+    fun closePrivacySettings() {
+        _uiState.update { it.copy(isPrivacySettingsOpen = false, isThemeSelectorOpen = false) }
+    }
+
+    fun openThemeSelector() {
+        _uiState.update { it.copy(isThemeSelectorOpen = true) }
+    }
+
+    fun closeThemeSelector() {
+        _uiState.update { it.copy(isThemeSelectorOpen = false) }
+    }
+
+    fun clearPrivacyToast() {
+        _uiState.update { it.copy(privacyToastMessage = null) }
+    }
+
+    fun refreshPrivacySettings() {
+        if (_uiState.value.session == null) return
+        viewModelScope.launch {
+            when (val res = repository.fetchPrivacySettings()) {
+                is RepoResult.Success -> _uiState.update { it.copy(privacySettings = res.data) }
+                is RepoResult.Failure -> Unit
+            }
+        }
+    }
+
+    fun updatePrivacySetting(request: UpdatePrivacySettingsRequest, toastMsg: String? = "Privacy setting updated") {
+        val current = _uiState.value.privacySettings
+        val optimistic = current.copy(
+            whoCanScreenshot = request.whoCanScreenshot ?: current.whoCanScreenshot,
+            onlineIndicators = request.onlineIndicators ?: current.onlineIndicators,
+            typingIndicators = request.typingIndicators ?: current.typingIndicators,
+            readReceipts = request.readReceipts ?: current.readReceipts,
+            forwardMessage = request.forwardMessage ?: current.forwardMessage,
+            copyMessages = request.copyMessages ?: current.copyMessages,
+            saveMedia = request.saveMedia ?: current.saveMedia,
+            messageRequest = request.messageRequest ?: current.messageRequest,
+            callPermission = request.callPermission ?: current.callPermission,
+            changeThemePermission = request.changeThemePermission ?: current.changeThemePermission,
+            selectedThemeId = request.selectedThemeId ?: current.selectedThemeId
+        )
+        _uiState.update { it.copy(privacySettings = optimistic) }
+        viewModelScope.launch {
+            repository.cachePrivacySettings(optimistic)
+            when (val res = repository.updatePrivacySettings(request)) {
+                is RepoResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            privacySettings = res.data,
+                            privacyToastMessage = toastMsg
+                        )
+                    }
+                }
+                is RepoResult.Failure -> {
+                    _uiState.update {
+                        it.copy(
+                            privacySettings = current,
+                            privacyToastMessage = res.userMessage
+                        )
+                    }
+                    repository.cachePrivacySettings(current)
+                }
+            }
+        }
+    }
+
+    fun selectChatTheme(themeId: String) {
+        updatePrivacySetting(
+            UpdatePrivacySettingsRequest(selectedThemeId = themeId),
+            toastMsg = "Theme updated"
+        )
+    }
+
     fun signOut() {
         viewModelScope.launch {
             stopSongPreviewInternal()
+            disconnectChatSubsystem()
             feedController.resetOnSignOut()
             repository.logoutFromServer()
             val dark = _uiState.value.isDarkTheme

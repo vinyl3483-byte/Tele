@@ -2,7 +2,9 @@
 #define TELEFAM_DESKTOP_CONTROLLER_HPP
 
 #include "telefam_core.h"
+#include "TelefamSignalEngine.hpp"
 
+#include <QAbstractSocket>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QSet>
@@ -11,6 +13,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <functional>
+
+class QTcpSocket;
 
 class TelefamDesktopController : public QObject {
     Q_OBJECT
@@ -118,6 +122,81 @@ class TelefamDesktopController : public QObject {
     Q_PROPERTY(QVariantList ownerConnectionsUsers READ ownerConnectionsUsers NOTIFY ownerConnectionsChanged)
     Q_PROPERTY(bool ownerConnectionsLoading READ ownerConnectionsLoading NOTIFY ownerConnectionsChanged)
     Q_PROPERTY(QVariantMap ownerActiveViewerItem READ ownerActiveViewerItem NOTIFY ownerProfileChanged)
+
+    // Other User Profile navigation stack, viewer nicknames & multi-step report state
+    Q_PROPERTY(bool otherProfileOpen READ otherProfileOpen NOTIFY otherProfileChanged)
+    Q_PROPERTY(QVariantMap otherProfile READ otherProfile NOTIFY otherProfileChanged)
+    Q_PROPERTY(QString otherActiveCategory READ otherActiveCategory NOTIFY otherProfileChanged)
+    Q_PROPERTY(QVariantList otherActiveItems READ otherActiveItems NOTIFY otherProfileChanged)
+    Q_PROPERTY(bool otherProfileLoading READ otherProfileLoading NOTIFY otherProfileChanged)
+    Q_PROPERTY(bool otherItemsLoading READ otherItemsLoading NOTIFY otherProfileChanged)
+    Q_PROPERTY(bool otherRefreshing READ otherRefreshing NOTIFY otherProfileChanged)
+    Q_PROPERTY(bool otherUpdatingFollow READ otherUpdatingFollow NOTIFY otherProfileChanged)
+    Q_PROPERTY(bool otherUpdatingSafety READ otherUpdatingSafety NOTIFY otherProfileChanged)
+    Q_PROPERTY(QString otherLocalAvatarUrl READ otherLocalAvatarUrl NOTIFY otherProfileChanged)
+    Q_PROPERTY(QVariantList otherBackgroundSlides READ otherBackgroundSlides NOTIFY otherProfileChanged)
+    Q_PROPERTY(QString otherErrorMessage READ otherErrorMessage NOTIFY otherProfileChanged)
+    Q_PROPERTY(QVariantMap otherActiveViewerItem READ otherActiveViewerItem NOTIFY otherProfileChanged)
+    Q_PROPERTY(QString otherConnectionsMode READ otherConnectionsMode NOTIFY otherConnectionsChanged)
+    Q_PROPERTY(QVariantList otherConnectionsUsers READ otherConnectionsUsers NOTIFY otherConnectionsChanged)
+    Q_PROPERTY(bool otherConnectionsLoading READ otherConnectionsLoading NOTIFY otherConnectionsChanged)
+    Q_PROPERTY(bool otherReportOpen READ otherReportOpen NOTIFY otherReportChanged)
+    Q_PROPERTY(int otherReportStep READ otherReportStep NOTIFY otherReportChanged)
+    Q_PROPERTY(QString otherReportTargetLabel READ otherReportTargetLabel NOTIFY otherReportChanged)
+    Q_PROPERTY(QString otherReportCategory READ otherReportCategory NOTIFY otherReportChanged)
+    Q_PROPERTY(QString otherReportSubReason READ otherReportSubReason NOTIFY otherReportChanged)
+    Q_PROPERTY(QString otherReportDetails READ otherReportDetails NOTIFY otherReportChanged)
+    Q_PROPERTY(bool otherReportSubmitting READ otherReportSubmitting NOTIFY otherReportChanged)
+    Q_PROPERTY(QString otherReportError READ otherReportError NOTIFY otherReportChanged)
+    Q_PROPERTY(QVariantMap viewerNicknames READ viewerNicknames NOTIFY viewerNicknamesChanged)
+
+    // Privacy Settings & 10 Dual-Mode Chat Themes
+    Q_PROPERTY(QVariantMap privacySettings READ privacySettings NOTIFY privacySettingsChanged)
+    Q_PROPERTY(QVariantList privacyThemes READ privacyThemes CONSTANT)
+    Q_PROPERTY(bool privacySettingsOpen READ privacySettingsOpen NOTIFY privacyOverlayChanged)
+    Q_PROPERTY(bool themeSelectorOpen READ themeSelectorOpen NOTIFY privacyOverlayChanged)
+    Q_PROPERTY(QString activeChatThemeId READ activeChatThemeId NOTIFY privacySettingsChanged)
+
+    // Individual E2EE Chat, Realtime WS, Stickers, Voice & Member Actions
+    Q_PROPERTY(QVariantMap selectedConversation READ selectedConversation NOTIFY conversationsChanged)
+    Q_PROPERTY(bool wsConnected READ wsConnected NOTIFY chatRealtimeChanged)
+    Q_PROPERTY(bool selectedPeerTyping READ selectedPeerTyping NOTIFY chatRealtimeChanged)
+    Q_PROPERTY(bool hasMoreMessages READ hasMoreMessages NOTIFY messagesChanged)
+    Q_PROPERTY(bool loadingOlderMessages READ loadingOlderMessages NOTIFY messagesChanged)
+    Q_PROPERTY(QString screenshotFlaggedNotice READ screenshotFlaggedNotice NOTIFY chatRealtimeChanged)
+    Q_PROPERTY(bool chatScreenshotBlocked READ chatScreenshotBlocked NOTIFY chatRealtimeChanged)
+    Q_PROPERTY(bool chatSelectionMode READ chatSelectionMode NOTIFY chatSelectionChanged)
+    Q_PROPERTY(QStringList selectedConversationIds READ selectedConversationIds NOTIFY chatSelectionChanged)
+    Q_PROPERTY(QString stickerTab READ stickerTab WRITE setStickerTab NOTIFY stickersChanged)
+    Q_PROPERTY(QString stickerSearchQuery READ stickerSearchQuery WRITE setStickerSearchQuery NOTIFY stickersChanged)
+    Q_PROPERTY(QVariantList stickerItems READ stickerItems NOTIFY stickersChanged)
+    Q_PROPERTY(bool stickersLoading READ stickersLoading NOTIFY stickersChanged)
+    Q_PROPERTY(bool stickerHasMore READ stickerHasMore NOTIFY stickersChanged)
+    Q_PROPERTY(bool isRecordingVoice READ isRecordingVoice NOTIFY voiceChatChanged)
+    Q_PROPERTY(bool isPausedVoicePreview READ isPausedVoicePreview NOTIFY voiceChatChanged)
+    Q_PROPERTY(int voiceRecordingMs READ voiceRecordingMs NOTIFY voiceChatChanged)
+    Q_PROPERTY(bool voiceViewOnce READ voiceViewOnce WRITE setVoiceViewOnce NOTIFY voiceChatChanged)
+    Q_PROPERTY(int voiceViewOnceTimerSec READ voiceViewOnceTimerSec WRITE setVoiceViewOnceTimerSec NOTIFY voiceChatChanged)
+    Q_PROPERTY(QString playingVoiceMessageId READ playingVoiceMessageId NOTIFY voiceChatChanged)
+    Q_PROPERTY(int activeViewOnceRemainingSec READ activeViewOnceRemainingSec NOTIFY voiceChatChanged)
+    Q_PROPERTY(QVariantList mediaFilterItems READ mediaFilterItems NOTIFY mediaFilterChanged)
+    Q_PROPERTY(bool mediaFilterLoading READ mediaFilterLoading NOTIFY mediaFilterChanged)
+    Q_PROPERTY(QString currentChatSafetyNumber READ currentChatSafetyNumber NOTIFY selectedConversationChanged)
+    Q_PROPERTY(QVariantMap replyingToMessage READ replyingToMessage NOTIFY messageActionsChanged)
+    Q_PROPERTY(QString replyingToSenderName READ replyingToSenderName NOTIFY messageActionsChanged)
+    Q_PROPERTY(QVariantMap editingMessage READ editingMessage NOTIFY messageActionsChanged)
+    Q_PROPERTY(bool browserOpen READ browserOpen NOTIFY browserStateChanged)
+    Q_PROPERTY(QString browserUrl READ browserUrl NOTIFY browserStateChanged)
+    Q_PROPERTY(QString browserTitle READ browserTitle NOTIFY browserStateChanged)
+    Q_PROPERTY(QString browserPageText READ browserPageText NOTIFY browserStateChanged)
+    Q_PROPERTY(double browserProgress READ browserProgress NOTIFY browserStateChanged)
+    Q_PROPERTY(bool browserLoading READ browserLoading NOTIFY browserStateChanged)
+    Q_PROPERTY(bool browserHasError READ browserHasError NOTIFY browserStateChanged)
+    Q_PROPERTY(QString browserErrorText READ browserErrorText NOTIFY browserStateChanged)
+    Q_PROPERTY(bool browserCanGoBack READ browserCanGoBack NOTIFY browserStateChanged)
+    Q_PROPERTY(bool browserCanGoForward READ browserCanGoForward NOTIFY browserStateChanged)
+    Q_PROPERTY(bool browserIsHttps READ browserIsHttps NOTIFY browserStateChanged)
+    Q_PROPERTY(QString browserPendingDownloadUrl READ browserPendingDownloadUrl NOTIFY browserStateChanged)
 
 public:
     explicit TelefamDesktopController(QObject* parent = nullptr);
@@ -350,6 +429,170 @@ public:
     bool ownerConnectionsLoading() const { return ownerConnectionsLoading_; }
     QVariantMap ownerActiveViewerItem() const { return ownerActiveViewerItem_; }
 
+    // Other User Profile getters & actions
+    bool otherProfileOpen() const { return !otherProfileStack_.isEmpty(); }
+    QVariantMap otherProfile() const;
+    QString otherActiveCategory() const;
+    QVariantList otherActiveItems() const;
+    bool otherProfileLoading() const;
+    bool otherItemsLoading() const;
+    bool otherRefreshing() const;
+    bool otherUpdatingFollow() const;
+    bool otherUpdatingSafety() const;
+    QString otherLocalAvatarUrl() const;
+    QVariantList otherBackgroundSlides() const;
+    QString otherErrorMessage() const;
+    QVariantMap otherActiveViewerItem() const;
+    QString otherConnectionsMode() const;
+    QVariantList otherConnectionsUsers() const;
+    bool otherConnectionsLoading() const;
+    bool otherReportOpen() const { return otherReportOpen_; }
+    int otherReportStep() const { return otherReportStep_; }
+    QString otherReportTargetLabel() const { return otherReportTargetLabel_; }
+    QString otherReportCategory() const { return otherReportCategory_; }
+    QString otherReportSubReason() const { return otherReportSubReason_; }
+    QString otherReportDetails() const { return otherReportDetails_; }
+    bool otherReportSubmitting() const { return otherReportSubmitting_; }
+    QString otherReportError() const { return otherReportError_; }
+    QVariantMap viewerNicknames() const { return viewerNicknames_; }
+
+    Q_INVOKABLE QString displayNameForUser(const QString& userId, const QString& fallback) const;
+    Q_INVOKABLE void openUserProfile(const QString& userId);
+    Q_INVOKABLE void closeTopOtherProfile();
+    Q_INVOKABLE void closeAllOtherProfiles();
+    Q_INVOKABLE void refreshOtherProfile(bool isPullGesture);
+    Q_INVOKABLE void selectOtherCategory(const QString& category);
+    Q_INVOKABLE void toggleOtherFollow();
+    Q_INVOKABLE void openOtherConnections(const QString& mode);
+    Q_INVOKABLE void closeOtherConnections();
+    Q_INVOKABLE void toggleOtherConnectionFollow(const QString& targetUserId);
+    Q_INVOKABLE void setOtherUserNickname(const QString& nickname);
+    Q_INVOKABLE void toggleOtherBlock();
+    Q_INVOKABLE void toggleOtherMute();
+    Q_INVOKABLE void openOtherReport();
+    Q_INVOKABLE void selectOtherReportCategory(const QString& category);
+    Q_INVOKABLE void selectOtherReportSubReason(const QString& subReason);
+    Q_INVOKABLE void setOtherReportDetails(const QString& details);
+    Q_INVOKABLE void backOtherReportStep();
+    Q_INVOKABLE void submitOtherReport();
+    Q_INVOKABLE void closeOtherReport();
+    Q_INVOKABLE void openOtherGridItem(const QVariantMap& item);
+    Q_INVOKABLE void closeOtherGridViewer();
+    Q_INVOKABLE void toggleOtherPostLike(const QString& postId);
+    Q_INVOKABLE void toggleOtherPostSave(const QString& postId);
+
+    // Privacy Settings & Themes
+    QVariantMap privacySettings() const { return privacySettings_; }
+    QVariantList privacyThemes() const { return privacyThemes_; }
+    bool privacySettingsOpen() const { return privacySettingsOpen_; }
+    bool themeSelectorOpen() const { return themeSelectorOpen_; }
+    QString activeChatThemeId() const;
+
+    Q_INVOKABLE void openPrivacySettings();
+    Q_INVOKABLE void closePrivacySettings();
+    Q_INVOKABLE void openThemeSelector();
+    Q_INVOKABLE void closeThemeSelector();
+    Q_INVOKABLE void refreshPrivacySettings();
+    Q_INVOKABLE void updatePrivacySetting(const QString& key, const QVariant& value);
+    Q_INVOKABLE void selectChatTheme(const QString& themeId);
+    Q_INVOKABLE QVariantMap chatThemeById(const QString& themeId) const;
+
+    // E2EE Chat, Realtime WS, Stickers, Voice & Conversation Actions
+    QVariantMap selectedConversation() const;
+    bool wsConnected() const { return wsConnected_; }
+    bool selectedPeerTyping() const;
+    bool hasMoreMessages() const { return hasMoreMessages_; }
+    bool loadingOlderMessages() const { return loadingOlderMessages_; }
+    QString screenshotFlaggedNotice() const { return screenshotFlaggedNotice_; }
+    bool chatScreenshotBlocked() const;
+    bool chatSelectionMode() const { return !selectedConversationIds_.isEmpty(); }
+    QStringList selectedConversationIds() const { return selectedConversationIds_; }
+    QString stickerTab() const { return stickerTab_; }
+    void setStickerTab(const QString& tab);
+    QString stickerSearchQuery() const { return stickerSearchQuery_; }
+    void setStickerSearchQuery(const QString& q);
+    QVariantList stickerItems() const { return stickerItems_; }
+    bool stickersLoading() const { return stickersLoading_; }
+    bool stickerHasMore() const { return stickerHasMore_; }
+    bool isRecordingVoice() const { return isRecordingVoice_; }
+    bool isPausedVoicePreview() const { return isPausedVoicePreview_; }
+    int voiceRecordingMs() const { return voiceRecordingMs_; }
+    bool voiceViewOnce() const { return voiceViewOnce_; }
+    void setVoiceViewOnce(bool v);
+    int voiceViewOnceTimerSec() const { return voiceViewOnceTimerSec_; }
+    void setVoiceViewOnceTimerSec(int sec);
+    QString playingVoiceMessageId() const { return playingVoiceMessageId_; }
+    int activeViewOnceRemainingSec() const { return activeViewOnceRemainingSec_; }
+    QVariantList mediaFilterItems() const { return mediaFilterItems_; }
+    bool mediaFilterLoading() const { return mediaFilterLoading_; }
+    QString currentChatSafetyNumber() const;
+
+    Q_INVOKABLE void openDirectChat(const QString& targetUserId);
+    Q_INVOKABLE void loadOlderMessages();
+    Q_INVOKABLE void sendE2EEMessage(const QString& body, const QString& kind = QStringLiteral("text"));
+    Q_INVOKABLE void sendTypingIndicator(bool isTyping);
+    Q_INVOKABLE void ackConversationSeen(const QString& convId);
+    Q_INVOKABLE void loadStickers(bool reset);
+    Q_INVOKABLE void loadMoreStickers();
+    Q_INVOKABLE void sendStickerMessage(const QVariantMap& stickerObj);
+    Q_INVOKABLE void toggleVoiceRecording();
+    Q_INVOKABLE void cancelVoiceRecording();
+    Q_INVOKABLE void toggleVoicePreviewPlay();
+    Q_INVOKABLE void sendRecordedVoiceNote();
+    Q_INVOKABLE void playMessageVoice(const QString& messageId, bool isOutgoing, bool isViewOnce, int timerSec);
+    Q_INVOKABLE void performConversationMemberAction(const QString& convId, const QString& action, bool value);
+    Q_INVOKABLE void toggleConversationSelection(const QString& convId);
+    Q_INVOKABLE void clearConversationSelection();
+    Q_INVOKABLE void performBulkConversationAction(const QString& action);
+    Q_INVOKABLE void updateActiveConversationTheme(const QString& themeId, const QString& bubbleColorHex);
+    Q_INVOKABLE void loadMediaLinksDocs(const QString& kind);
+    Q_INVOKABLE void flagScreenshotAttempt();
+    Q_INVOKABLE void toggleBlockSelectedChatPeer();
+    Q_INVOKABLE void playUiChime(const QString& kind);
+
+    QVariantMap replyingToMessage() const { return replyingToMessage_; }
+    QString replyingToSenderName() const { return replyingToSenderName_; }
+    QVariantMap editingMessage() const { return editingMessage_; }
+    Q_INVOKABLE void startReplyToMessage(const QVariantMap& msg);
+    Q_INVOKABLE void cancelReplyMessage();
+    Q_INVOKABLE void startEditMessage(const QVariantMap& msg);
+    Q_INVOKABLE void cancelEditMessage();
+    Q_INVOKABLE void toggleMessageReaction(const QString& messageId, const QString& emoji);
+    Q_INVOKABLE void submitEditMessage(const QString& messageId, const QString& newBody);
+    Q_INVOKABLE void deleteMessageScoped(const QString& messageId, const QString& scope);
+    Q_INVOKABLE void pinOrUnpinMessage(const QString& conversationId, const QVariantMap& msg);
+    Q_INVOKABLE void forwardMessageToConversations(const QString& sourceMsgId, const QVariantList& targetConvIds);
+
+    bool browserOpen() const { return browserOpen_; }
+    QString browserUrl() const { return browserUrl_; }
+    QString browserTitle() const { return browserTitle_; }
+    QString browserPageText() const { return browserPageText_; }
+    double browserProgress() const { return browserProgress_; }
+    bool browserLoading() const { return browserLoading_; }
+    bool browserHasError() const { return browserHasError_; }
+    QString browserErrorText() const { return browserErrorText_; }
+    bool browserCanGoBack() const { return browserHistoryIndex_ > 0; }
+    bool browserCanGoForward() const { return browserHistoryIndex_ + 1 < browserHistory_.size(); }
+    bool browserIsHttps() const { return browserUrl_.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive); }
+    QString browserPendingDownloadUrl() const { return browserPendingDownloadUrl_; }
+
+    Q_INVOKABLE QVariantList detectSmartEntities(const QString& text) const;
+    Q_INVOKABLE QString formatMessageRichText(const QString& text, const QString& linkColorHex, const QString& otpBgHex) const;
+    Q_INVOKABLE QVariantMap smartEntityAtLink(const QString& text, const QString& href) const;
+    Q_INVOKABLE void openExternalBrowserUrl(const QString& rawUrl);
+    Q_INVOKABLE void openExternalEmailApp(const QString& email);
+    Q_INVOKABLE void openExternalDialer(const QString& phone);
+    Q_INVOKABLE void openExternalSms(const QString& phone);
+    Q_INVOKABLE void saveContactCard(const QString& phone, const QString& email);
+    Q_INVOKABLE void openInAppBrowser(const QString& rawUrl);
+    Q_INVOKABLE void closeInAppBrowser();
+    Q_INVOKABLE void browserNavigate(const QString& rawUrl);
+    Q_INVOKABLE void browserBack();
+    Q_INVOKABLE void browserForward();
+    Q_INVOKABLE void browserReload();
+    Q_INVOKABLE void browserConfirmDownload();
+    Q_INVOKABLE void browserDismissDownload();
+
 signals:
     void sessionChanged();
     void themeChanged();
@@ -388,6 +631,19 @@ signals:
     void prefilledPostSongChanged();
     void ownerProfileChanged();
     void ownerConnectionsChanged();
+    void otherProfileChanged();
+    void otherConnectionsChanged();
+    void otherReportChanged();
+    void viewerNicknamesChanged();
+    void privacySettingsChanged();
+    void privacyOverlayChanged();
+    void chatRealtimeChanged();
+    void chatSelectionChanged();
+    void stickersChanged();
+    void voiceChatChanged();
+    void mediaFilterChanged();
+    void messageActionsChanged();
+    void browserStateChanged();
 
 private:
     void postJson(const QString& path, const QJsonObject& body, bool authed,
@@ -403,6 +659,21 @@ private:
     void syncOwnerMediaToLocalCache(const QJsonObject& profileObj);
     void loadOwnerProfileItemsInternal(const QString& tab);
     void patchOwnerItemEverywhere(const QString& postId, const std::function<void(QVariantMap&)>& mutator);
+    void initOtherProfileSubsystem();
+    void restoreOtherProfileCache();
+    void clearOtherProfileCache();
+    void refreshViewerNicknames();
+    void persistViewerNicknames();
+    void loadOtherProfileRemote(const QString& userId, bool isPullGesture);
+    void loadOtherProfileItemsInternal(const QString& userId, const QString& tab);
+    void cacheOtherUserMedia(const QString& userId, const QJsonObject& profileObj);
+    void patchOtherPostEverywhere(const QString& userId, const QString& postId, const std::function<void(QVariantMap&)>& mutator);
+    void initPrivacySubsystem();
+    void restorePrivacyCache();
+    void clearPrivacyCache();
+    void persistPrivacyCache();
+    QVariantMap defaultPrivacySettingsMap() const;
+    QVariantMap normalizePrivacySettingsMap(const QVariantMap& raw) const;
     void restoreEncryptedVideoFeedCaches();
     void clearEncryptedVideoFeedCaches();
     void persistVideoFeedCache(const QString& tab);
@@ -554,6 +825,115 @@ private:
     QVariantList ownerConnectionsUsers_;
     bool ownerConnectionsLoading_ = false;
     QVariantMap ownerActiveViewerItem_;
+
+    // Other User Profile state
+    struct OtherProfileStackEntry {
+        QString userId;
+        QVariantMap profile;
+        QString activeCategory = QStringLiteral("posts");
+        QMap<QString, QVariantList> itemsByCategory;
+        bool profileLoading = true;
+        bool itemsLoading = false;
+        bool refreshing = false;
+        bool updatingFollow = false;
+        bool updatingSafety = false;
+        QString localAvatarUrl;
+        QStringList localBackgroundUrls;
+        QString errorMessage;
+        QString connectionsMode;
+        QVariantList connectionsUsers;
+        bool connectionsLoading = false;
+        QVariantMap activeViewerItem;
+    };
+    QString otherCacheRootDir_;
+    QList<OtherProfileStackEntry> otherProfileStack_;
+    QVariantMap viewerNicknames_;
+    bool otherReportOpen_ = false;
+    QString otherReportTargetUserId_;
+    QString otherReportTargetLabel_;
+    int otherReportStep_ = 1;
+    QString otherReportCategory_;
+    QString otherReportSubReason_;
+    QString otherReportDetails_;
+    bool otherReportSubmitting_ = false;
+    QString otherReportError_;
+
+    // Privacy Settings & Chat Themes state
+    QVariantMap privacySettings_;
+    QVariantList privacyThemes_;
+    bool privacySettingsOpen_ = false;
+    bool themeSelectorOpen_ = false;
+
+    // E2EE Signal, Realtime WS, Stickers, Voice & Pagination state
+    void initChatSubsystem();
+    void connectRealtimeWebSocket();
+    void disconnectRealtimeWebSocket();
+    void sendWsJson(const QJsonObject& obj);
+    void uploadLocalE2EEBundle();
+    void ensurePeerSessionAndSend(const QString& convId, const QString& peerId, const QString& mutId, const QString& kind, const QByteArray& plaintextJson, const QVariantMap& optimisticFields);
+    QVariantMap decodeMessageObject(const QJsonObject& obj, const QString& peerId);
+    void persistSignalStateToVault();
+    void restoreSignalStateFromVault();
+    void persistStickersCache(const QString& kind, const QVariantList& items);
+    void restoreStickersCache(const QString& kind);
+    void purgeUnsentMessageLocally(const QString& conversationId, const QString& messageId, const QJsonObject& payload);
+
+    TelefamSignalEngine signalEngine_;
+    bool e2eeBundleUploaded_ = false;
+    QTcpSocket* wsSocket_ = nullptr;
+    QByteArray wsReadBuffer_;
+    bool wsHandshakeDone_ = false;
+    bool wsConnected_ = false;
+    QTimer wsReconnectTimer_;
+    QTimer wsPingTimer_;
+    QTimer typingExpiryTimer_;
+    QMap<QString, qint64> typingPeersMs_;
+    bool hasMoreMessages_ = false;
+    bool loadingOlderMessages_ = false;
+    QString screenshotFlaggedNotice_;
+    QStringList selectedConversationIds_;
+
+    QString stickerTab_ = QStringLiteral("sticker");
+    QString stickerSearchQuery_;
+    QVariantList stickerItems_;
+    QString stickerCursor_;
+    bool stickersLoading_ = false;
+    bool stickerHasMore_ = false;
+    QTimer stickerSearchTimer_;
+
+    bool isRecordingVoice_ = false;
+    bool isPausedVoicePreview_ = false;
+    int voiceRecordingMs_ = 0;
+    bool voiceViewOnce_ = false;
+    int voiceViewOnceTimerSec_ = 10;
+    QString recordedVoicePath_;
+    QString playingVoiceMessageId_;
+    int activeViewOnceRemainingSec_ = 0;
+    QTimer voiceRecTimer_;
+    QTimer viewOnceCountdownTimer_;
+    QObject* voiceRecorderObj_ = nullptr;
+    QObject* voicePlayerObj_ = nullptr;
+
+    QVariantList mediaFilterItems_;
+    bool mediaFilterLoading_ = false;
+    QVariantMap replyingToMessage_;
+    QString replyingToSenderName_;
+    QVariantMap editingMessage_;
+
+    void browserNavigateInternal(const QString& urlStr, bool pushHistory);
+    QNetworkAccessManager browserNam_;
+    QNetworkReply* browserActiveReply_ = nullptr;
+    bool browserOpen_ = false;
+    QString browserUrl_;
+    QString browserTitle_;
+    QString browserPageText_;
+    double browserProgress_ = 0.0;
+    bool browserLoading_ = false;
+    bool browserHasError_ = false;
+    QString browserErrorText_;
+    QStringList browserHistory_;
+    int browserHistoryIndex_ = -1;
+    QString browserPendingDownloadUrl_;
 };
 
 #endif

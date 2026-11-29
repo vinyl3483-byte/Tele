@@ -22,8 +22,11 @@ import (
 	"github.com/telefam/company/backend/go-gateway/internal/media"
 	"github.com/telefam/company/backend/go-gateway/internal/middleware"
 	"github.com/telefam/company/backend/go-gateway/internal/posts"
+	"github.com/telefam/company/backend/go-gateway/internal/privacy"
 	"github.com/telefam/company/backend/go-gateway/internal/profile"
+	"github.com/telefam/company/backend/go-gateway/internal/push"
 	"github.com/telefam/company/backend/go-gateway/internal/ratelimit"
+	"github.com/telefam/company/backend/go-gateway/internal/realtime"
 	"github.com/telefam/company/backend/go-gateway/internal/security"
 )
 
@@ -42,11 +45,17 @@ func main() {
 
 	limiter := ratelimit.New(pool)
 	authSvc := auth.NewService(cfg, pool, limiter)
+	wsHub := realtime.NewHub(pool)
+	pushSvc := push.NewDispatcher(cfg, pool)
 	chatSvc := chat.NewService(cfg, pool)
+	chatSvc.SetRealtime(wsHub)
+	chatSvc.SetPush(pushSvc)
 	profileSvc := profile.NewService(cfg, pool)
 	contactsSvc := contacts.NewService(cfg, pool, limiter)
 	postsSvc := posts.NewService(cfg, pool)
 	feedSvc := feed.NewService(cfg, pool)
+	privacySvc := privacy.NewService(cfg, pool)
+	privacySvc.SetRealtime(wsHub)
 	adminSvc := admin.NewService(cfg, pool)
 
 	if err := adminSvc.EnsureBootstrapFromEnv(ctx); err != nil {
@@ -454,8 +463,69 @@ func main() {
 		middleware.WriteJSON(w, status, map[string]bool{"ok": true})
 	}))
 
+	mux.HandleFunc("GET /v1/ws", wsHub.ServeWS(authSvc))
+
+	mux.HandleFunc("POST /v1/devices/push-token", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, devFP string) {
+		var req struct {
+			FCMToken string `json:"fcm_token"`
+			Platform string `json:"platform"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		status, err := pushSvc.RegisterToken(r.Context(), uid, devFP, req.Platform, req.FCMToken)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, map[string]bool{"registered": true})
+	}))
+
+	mux.HandleFunc("PUT /v1/e2ee/keys/bundle", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		var req chat.UploadE2EEBundleRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		status, err := chatSvc.UploadE2EEBundle(r.Context(), uid, req)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, map[string]bool{"uploaded": true})
+	}))
+
+	mux.HandleFunc("GET /v1/e2ee/keys/bundle/{id}", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		tid, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		bundle, status, err := chatSvc.ClaimE2EEBundle(r.Context(), uid, tid)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, bundle)
+	}))
+
+	mux.HandleFunc("GET /v1/stickers", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		kind := r.URL.Query().Get("kind")
+		q := r.URL.Query().Get("q")
+		cursor := r.URL.Query().Get("cursor")
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		page, status, err := chatSvc.ListStickers(r.Context(), uid, kind, q, cursor, limit)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, page)
+	}))
+
 	mux.HandleFunc("GET /v1/conversations", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
-		items, status, err := chatSvc.ListConversations(r.Context(), uid)
+		includeArchived := r.URL.Query().Get("include_archived") == "true"
+		items, status, err := chatSvc.ListConversations(r.Context(), uid, includeArchived)
 		if err != nil {
 			middleware.WriteSanitizedError(w, status, err)
 			return
@@ -479,19 +549,327 @@ func main() {
 		middleware.WriteJSON(w, status, item)
 	}))
 
+	mux.HandleFunc("POST /v1/conversations/direct", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		var req struct {
+			TargetUserID string `json:"target_user_id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		tid, err := uuid.Parse(strings.TrimSpace(req.TargetUserID))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		item, status, err := chatSvc.GetOrCreateDirectConversation(r.Context(), uid, tid)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, item)
+	}))
+
+	mux.HandleFunc("PATCH /v1/conversations/{id}/member", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		cid, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		var req chat.MemberActionRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		status, err := chatSvc.UpdateMemberState(r.Context(), uid, cid, req)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("POST /v1/conversations/bulk", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		var req struct {
+			ConversationIDs []string `json:"conversation_ids"`
+			Action          string   `json:"action"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		status, err := chatSvc.BulkMemberAction(r.Context(), uid, req.ConversationIDs, req.Action)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("PATCH /v1/conversations/{id}/theme", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		cid, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		var req struct {
+			ThemeID        string `json:"theme_id"`
+			BubbleColorHex string `json:"bubble_color_hex"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		status, err := chatSvc.UpdateConversationTheme(r.Context(), uid, cid, req.ThemeID, req.BubbleColorHex)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, map[string]bool{"updated": true})
+	}))
+
 	mux.HandleFunc("GET /v1/conversations/{id}/messages", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
 		convID, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
 			return
 		}
+		beforeMs, _ := strconv.ParseInt(r.URL.Query().Get("before_ms"), 10, 64)
 		sinceMs, _ := strconv.ParseInt(r.URL.Query().Get("since_ms"), 10, 64)
-		msgs, status, err := chatSvc.ListMessages(r.Context(), uid, convID, sinceMs)
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		kind := r.URL.Query().Get("kind")
+		page, status, err := chatSvc.ListMessagesPaginated(r.Context(), uid, convID, beforeMs, sinceMs, limit, kind)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, page)
+	}))
+
+	mux.HandleFunc("POST /v1/conversations/{id}/messages", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		convID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		var req chat.SendMessageRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024*1024)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		msg, status, err := chatSvc.SendMessage(r.Context(), uid, convID, req)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, msg)
+	}))
+
+	mux.HandleFunc("POST /v1/conversations/{id}/ack", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		convID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		var req struct {
+			Action string `json:"action"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		status, err := chatSvc.AckConversationMessages(r.Context(), uid, convID, req.Action)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("POST /v1/conversations/{id}/voice", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		convID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 14*1024*1024)
+		if err := r.ParseMultipartForm(4 * 1024 * 1024); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		defer func() {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
+		f, hdr, err := r.FormFile("audio")
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		defer func() { _ = f.Close() }()
+		raw, rErr := io.ReadAll(io.LimitReader(f, 12*1024*1024+1))
+		if rErr != nil || len(raw) == 0 || len(raw) > 12*1024*1024 {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, rErr)
+			return
+		}
+		durMs, _ := strconv.Atoi(r.FormValue("duration_ms"))
+		voTimer, _ := strconv.Atoi(r.FormValue("view_once_timer_sec"))
+		isVO := r.FormValue("is_view_once") == "true"
+		isE2EE := r.FormValue("is_e2ee") == "true"
+		mutID := r.FormValue("client_mutation_id")
+		bodyTxt := r.FormValue("body")
+		mime := hdr.Header.Get("Content-Type")
+		var e2eeHdr json.RawMessage
+		if hRaw := strings.TrimSpace(r.FormValue("e2ee_header")); hRaw != "" && json.Valid([]byte(hRaw)) {
+			e2eeHdr = json.RawMessage(hRaw)
+		}
+		msg, status, err := chatSvc.UploadVoiceNote(r.Context(), uid, convID, raw, mime, durMs, mutID, isVO, voTimer, bodyTxt, isE2EE, e2eeHdr)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, msg)
+	}))
+
+	mux.HandleFunc("GET /v1/messages/{id}/voice", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		msgID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		raw, mime, status, err := chatSvc.GetVoiceNoteBytes(r.Context(), uid, msgID)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		w.Header().Set("Content-Type", mime)
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
+	}))
+
+	mux.HandleFunc("POST /v1/messages/{id}/consume-view-once", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		msgID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		status, err := chatSvc.ConsumeViewOnce(r.Context(), uid, msgID)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, map[string]bool{"consumed": true})
+	}))
+
+	mux.HandleFunc("PUT /v1/messages/{id}/reaction", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		msgID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		var req struct {
+			Emoji string `json:"emoji"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		res, status, err := chatSvc.ToggleReaction(r.Context(), uid, msgID, req.Emoji)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, res)
+	}))
+
+	mux.HandleFunc("PATCH /v1/messages/{id}", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		msgID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		var req chat.EditMessageRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		dto, status, err := chatSvc.EditMessage(r.Context(), uid, msgID, req)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, map[string]any{"message": dto})
+	}))
+
+	mux.HandleFunc("DELETE /v1/messages/{id}", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		msgID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		scope := r.URL.Query().Get("scope")
+		res, status, err := chatSvc.DeleteMessage(r.Context(), uid, msgID, scope)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, res)
+	}))
+
+	mux.HandleFunc("POST /v1/conversations/{id}/pin", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		convID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		var req struct {
+			MessageID string `json:"message_id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		res, status, err := chatSvc.PinMessage(r.Context(), uid, convID, req.MessageID)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, res)
+	}))
+
+	mux.HandleFunc("POST /v1/messages/{id}/forward", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		msgID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		var req chat.ForwardMessagesRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 131072)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		msgs, status, err := chatSvc.ForwardMessages(r.Context(), uid, msgID, req)
 		if err != nil {
 			middleware.WriteSanitizedError(w, status, err)
 			return
 		}
 		middleware.WriteJSON(w, status, map[string]any{"messages": msgs})
+	}))
+
+	mux.HandleFunc("POST /v1/conversations/{id}/screenshot-flagged", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		convID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		status, err := chatSvc.FlagScreenshot(r.Context(), uid, convID)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, map[string]bool{"flagged": true})
 	}))
 
 	mux.HandleFunc("POST /v1/sync/mutations", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, devFP string) {
@@ -1180,6 +1558,56 @@ func main() {
 			return
 		}
 		middleware.WriteJSON(w, status, map[string]bool{"deleted": true})
+	}))
+
+	// =========================================================================
+	// PRIVACY SETTINGS & DUAL-MODE (LIGHT/DARK) THEMES
+	// =========================================================================
+
+	mux.HandleFunc("GET /v1/privacy/settings", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		res, status, err := privacySvc.GetPrivacySettings(r.Context(), uid)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, res)
+	}))
+
+	mux.HandleFunc("PUT /v1/privacy/settings", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		var req privacy.UpdatePrivacySettingsRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		res, status, err := privacySvc.UpdatePrivacySettings(r.Context(), uid, req)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, res)
+	}))
+
+	mux.HandleFunc("GET /v1/privacy/themes", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		themes, status, err := privacySvc.ListThemes(r.Context(), uid)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, map[string]any{"themes": themes})
+	}))
+
+	mux.HandleFunc("GET /v1/users/{id}/privacy", requireAuth(func(w http.ResponseWriter, r *http.Request, uid, _ uuid.UUID, _ string) {
+		targetID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			middleware.WriteSanitizedError(w, http.StatusBadRequest, err)
+			return
+		}
+		res, status, err := privacySvc.GetPeerPrivacyFlags(r.Context(), uid, targetID)
+		if err != nil {
+			middleware.WriteSanitizedError(w, status, err)
+			return
+		}
+		middleware.WriteJSON(w, status, res)
 	}))
 
 	// =========================================================================

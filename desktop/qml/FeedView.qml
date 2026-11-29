@@ -98,7 +98,7 @@ Item {
             isBuffering = true
             playerObj.source = fullUrl
         }
-        var shouldPlay = visible && !userPaused && (isStandaloneModal || (!telefam.feedSearchOpen && telefam.activeHashtagTag.length === 0 && telefam.activeAudioId.length === 0 && !telefam.modalFeedOpen && !telefam.liveComingSoonOpen))
+        var shouldPlay = visible && !userPaused && (isStandaloneModal || (!telefam.feedSearchOpen && telefam.activeHashtagTag.length === 0 && telefam.activeAudioId.length === 0 && !telefam.modalFeedOpen && !telefam.liveComingSoonOpen && !telefam.otherProfileOpen && !telefam.postComposerOpen))
         if (shouldPlay) {
             playerObj.play()
         } else {
@@ -155,6 +155,14 @@ Item {
     }
     onCurrentVideoChanged: loadActiveVideoSource()
 
+    function syncOverlayPlayback() {
+        if (!feedRoot.isStandaloneModal && playerObj) {
+            var blockedByOverlay = telefam.feedSearchOpen || telefam.activeHashtagTag.length > 0 || telefam.activeAudioId.length > 0 || telefam.modalFeedOpen || telefam.liveComingSoonOpen || telefam.otherProfileOpen || telefam.postComposerOpen
+            if (blockedByOverlay) playerObj.pause()
+            else if (feedRoot.visible && !feedRoot.userPaused) playerObj.play()
+        }
+    }
+
     Connections {
         target: telefam
         function onFeedAudioStateChanged() {
@@ -162,13 +170,9 @@ Item {
                 playerObj.audioOutput.muted = telefam.feedMuted
             }
         }
-        function onFeedDiscoveryChanged() {
-            if (!feedRoot.isStandaloneModal && playerObj) {
-                var blockedByOverlay = telefam.feedSearchOpen || telefam.activeHashtagTag.length > 0 || telefam.activeAudioId.length > 0 || telefam.modalFeedOpen || telefam.liveComingSoonOpen
-                if (blockedByOverlay) playerObj.pause()
-                else if (feedRoot.visible && !feedRoot.userPaused) playerObj.play()
-            }
-        }
+        function onFeedDiscoveryChanged() { feedRoot.syncOverlayPlayback() }
+        function onOtherProfileChanged() { feedRoot.syncOverlayPlayback() }
+        function onPostComposerChanged() { feedRoot.syncOverlayPlayback() }
     }
 
     Component.onCompleted: {
@@ -685,11 +689,20 @@ Item {
                 border.width: 1.5
                 Text {
                     anchors.centerIn: parent
-                    readonly property string rawN: feedRoot.currentVideo ? (feedRoot.currentVideo.creator_username || feedRoot.currentVideo.creator_name || "TF") : "TF"
+                    readonly property string rawN: feedRoot.currentVideo ? telefam.displayNameForUser(feedRoot.currentVideo.creator_id || "", feedRoot.currentVideo.creator_username || feedRoot.currentVideo.creator_name || "TF") : "TF"
                     text: rawN.slice(0, 2).toUpperCase()
                     color: "#FFFFFF"
                     font.bold: true
                     font.pixelSize: 15
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (feedRoot.currentVideo && feedRoot.currentVideo.creator_id) {
+                            telefam.openUserProfile(feedRoot.currentVideo.creator_id)
+                        }
+                    }
                 }
             }
 
@@ -855,14 +868,23 @@ Item {
             }
         }
 
-        // Creator username
+        // Creator username (clickable to open profile; displays viewer nickname if set)
         Text {
             text: feedRoot.currentVideo
-                ? (feedRoot.currentVideo.creator_username || feedRoot.currentVideo.creator_name || "")
+                ? telefam.displayNameForUser(feedRoot.currentVideo.creator_id || "", feedRoot.currentVideo.creator_username || feedRoot.currentVideo.creator_name || "")
                 : ""
             color: "#FFFFFF"
             font.pixelSize: 16
             font.bold: true
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    if (feedRoot.currentVideo && feedRoot.currentVideo.creator_id) {
+                        telefam.openUserProfile(feedRoot.currentVideo.creator_id)
+                    }
+                }
+            }
         }
 
         // Expandable Caption + Clickable #Hashtags

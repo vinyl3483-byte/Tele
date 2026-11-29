@@ -697,7 +697,7 @@ extension TelefamViewModel {
         }
     }
 
-    private func mutateCreatorFollowingEverywhere(creatorId: String, following: Bool) {
+    func mutateCreatorFollowingEverywhere(creatorId: String, following: Bool) {
         for idx in forYouVideos.indices where forYouVideos[idx].creator_id == creatorId {
             forYouVideos[idx].is_following_creator = following
         }
@@ -718,7 +718,7 @@ extension TelefamViewModel {
         persistVideoFeedCache(tab: "following", videos: followingVideos)
     }
 
-    private func removeCreatorVideosEverywhere(creatorId: String) {
+    func removeCreatorVideosEverywhere(creatorId: String) {
         forYouVideos.removeAll { $0.creator_id == creatorId }
         followingVideos.removeAll { $0.creator_id == creatorId }
         modalFeedVideos.removeAll { $0.creator_id == creatorId }

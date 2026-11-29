@@ -41,6 +41,7 @@ import com.telefam.company.app.network.OtherUserProfileDto
 import com.telefam.company.app.network.OwnerProfileItemsPageDto
 import com.telefam.company.app.network.PostEngageRequest
 import com.telefam.company.app.network.PostEngageResponse
+import com.telefam.company.app.network.PrivacySettingsDto
 import com.telefam.company.app.network.ProfileSetupRequest
 import com.telefam.company.app.network.RefreshSessionRequest
 import com.telefam.company.app.network.SendOtpRequest
@@ -50,10 +51,16 @@ import com.telefam.company.app.network.SubmitUserReportRequest
 import com.telefam.company.app.network.SyncMutationsRequest
 import com.telefam.company.app.network.TelefamApiService
 import com.telefam.company.app.network.TelefamNetworkClient
+import com.telefam.company.app.network.UpdatePrivacySettingsRequest
 import com.telefam.company.app.network.VerifyOtpRequest
 import com.telefam.company.app.network.ViewerNicknamesResponse
+import com.telefam.company.app.network.MessageDto
+import com.telefam.company.app.network.StickerItemDto
+import com.telefam.company.app.network.StickersPageDto
+import com.telefam.company.app.network.VoiceDownloadDto
 import com.telefam.company.app.security.DeviceIdentity
 import com.telefam.company.app.security.TelefamCryptoVault
+import com.telefam.company.app.security.TelefamSignalEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -70,7 +77,42 @@ import java.util.UUID
 data class ConversationModel(
     val id: String,
     val title: String,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    val kind: String = "direct",
+    val peerUserId: String = "",
+    val peerFullName: String = "",
+    val peerUsername: String = "",
+    val peerAvatarUrl: String = "",
+    val peerIdentityPub: String = "",
+    val peerOnline: Boolean = false,
+    val peerLastSeenMs: Long = 0L,
+    val isPinned: Boolean = false,
+    val isMuted: Boolean = false,
+    val isArchived: Boolean = false,
+    val isDeleted: Boolean = false,
+    val manualUnread: Boolean = false,
+    val unreadCount: Int = 0,
+    val themeId: String = "classic_home",
+    val bubbleColorHex: String = "",
+    val lastMessagePreview: String = "",
+    val lastMessageStatus: String = "sent",
+    val lastMessageSenderId: String = "",
+    val lastMessageAt: Long = 0L,
+    val isBlocked: Boolean = false,
+    val allowScreenshot: Boolean = true,
+    val allowOnline: Boolean = true,
+    val allowTypingIndicators: Boolean = true,
+    val allowReadReceipts: Boolean = true,
+    val allowForward: Boolean = true,
+    val allowCopy: Boolean = true,
+    val canChangeTheme: Boolean = true,
+    val pinnedMessageId: String = "",
+    val pinnedMessagePreview: String = ""
+)
+
+data class MessageReactionModel(
+    val userId: String,
+    val emoji: String
 )
 
 data class MessageModel(
@@ -80,7 +122,31 @@ data class MessageModel(
     val clientMutationId: String,
     val body: String,
     val createdAtMs: Long,
-    val isPendingSync: Boolean
+    val isPendingSync: Boolean,
+    val kind: String = "text",
+    val e2eeVersion: Int = 3,
+    val ciphertext: String = "",
+    val e2eeHeaderJson: String = "",
+    val deliveryStatus: String = "sent",
+    val isViewOnce: Boolean = false,
+    val viewOnceTimerSec: Int = 0,
+    val isConsumed: Boolean = false,
+    val durationMs: Int = 0,
+    val stickerId: String = "",
+    val stickerTitle: String = "",
+    val stickerEmoji: String = "",
+    val animPreset: String = "",
+    val primaryColor: String = "",
+    val secondaryColor: String = "",
+    val accentColor: String = "",
+    val previewText: String = "",
+    val replyToMessageId: String = "",
+    val replyToSenderName: String = "",
+    val replyToPreview: String = "",
+    val isForwarded: Boolean = false,
+    val isEdited: Boolean = false,
+    val editedAtMs: Long = 0L,
+    val reactions: List<MessageReactionModel> = emptyList()
 )
 
 data class ContactModel(
@@ -153,13 +219,16 @@ sealed interface RepoResult<out T> {
 }
 
 class TelefamRepository(
-    private val context: Context,
-    private val dao: TelefamDao,
-    private val api: TelefamApiService,
-    private val vault: TelefamCryptoVault,
+    internal val context: Context,
+    internal val dao: TelefamDao,
+    internal val api: TelefamApiService,
+    internal val vault: TelefamCryptoVault,
     val bridge: TelefamNativeBridge,
     val deviceIdentity: DeviceIdentity
 ) {
+    val appContext: Context get() = context.applicationContext
+    val signalEngine = TelefamSignalEngine()
+
     private val sessionAdapter = TelefamNetworkClient.moshi.adapter(AuthSessionDto::class.java)
     private val myProfileAdapter = TelefamNetworkClient.moshi.adapter(MyProfileDto::class.java)
     private val otherProfileAdapter = TelefamNetworkClient.moshi.adapter(OtherUserProfileDto::class.java)
@@ -172,6 +241,7 @@ class TelefamRepository(
     private val mapType = Types.newParameterizedType(Map::class.java, String::class.java, String::class.java)
     private val payloadAdapter = TelefamNetworkClient.moshi.adapter<Map<String, String>>(mapType)
     private val queuedPostAdapter = TelefamNetworkClient.moshi.adapter(QueuedPostPayload::class.java)
+    private val privacySettingsAdapter = TelefamNetworkClient.moshi.adapter(PrivacySettingsDto::class.java)
     private val uploadApi: TelefamApiService by lazy {
         TelefamNetworkClient.createService(uploadTimeoutSeconds = 120L)
     }
@@ -184,32 +254,17 @@ class TelefamRepository(
 
     fun observeConversations(): Flow<List<ConversationModel>> =
         dao.observeConversations().map { rows ->
-            rows.mapNotNull { row ->
-                runCatching {
-                    ConversationModel(
-                        id = row.id,
-                        title = vault.decryptString(row.titleEncrypted),
-                        updatedAtMs = row.updatedAtMs
-                    )
-                }.getOrNull()
-            }
+            rows.mapNotNull { decodeConversationRow(it) }
+                .filter { !it.isDeleted && !it.isArchived }
+                .sortedWith(
+                    compareByDescending<ConversationModel> { it.isPinned }
+                        .thenByDescending { it.lastMessageAt.coerceAtLeast(it.updatedAtMs) }
+                )
         }
 
     fun observeMessages(conversationId: String): Flow<List<MessageModel>> =
         dao.observeMessages(conversationId).map { rows ->
-            rows.mapNotNull { row ->
-                runCatching {
-                    MessageModel(
-                        id = row.id,
-                        conversationId = row.conversationId,
-                        senderId = row.senderId,
-                        clientMutationId = row.clientMutationId,
-                        body = vault.decryptString(row.bodyEncrypted),
-                        createdAtMs = row.createdAtMs,
-                        isPendingSync = row.isPendingSync
-                    )
-                }.getOrNull()
-            }
+            rows.mapNotNull { decodeMessageRow(it) }
         }
 
     fun observePendingSyncCount(): Flow<Int> = dao.observePendingCount()
@@ -264,6 +319,11 @@ class TelefamRepository(
         }
         dao.deleteKv("feed_cache_json")
         dao.deleteKv("notifications_json")
+        dao.deleteKv("privacy_settings_json")
+        dao.deleteKv("signal_state_json")
+        dao.deleteKv("stickers_cache_sticker")
+        dao.deleteKv("stickers_cache_gif")
+        dao.deleteKv("stickers_cache_clip")
         dao.clearConversations()
         dao.clearMessages()
         dao.clearOutbox()
@@ -766,17 +826,9 @@ class TelefamRepository(
             runCatching {
                 val res = api.createConversation("Bearer ${session.accessToken}", CreateConversationRequest(trimmed))
                 if (res.isSuccessful && res.body() != null) {
-                    val dto = res.body()!!
-                    dao.upsertConversations(
-                        listOf(
-                            ConversationEntity(
-                                id = dto.id,
-                                titleEncrypted = vault.encryptString(dto.title),
-                                updatedAtMs = dto.updatedAt
-                            )
-                        )
-                    )
-                    return RepoResult.Success(dto.id)
+                    val model = conversationDtoToModel(res.body()!!)
+                    dao.upsertConversations(listOf(encodeConversationEntity(model)))
+                    return RepoResult.Success(model.id)
                 }
             }
         }
@@ -900,16 +952,13 @@ class TelefamRepository(
             }
         }
 
+        var peerIdForActive = ""
         runCatching {
             val convRes = api.listConversations(authHeader)
             if (convRes.isSuccessful && convRes.body() != null) {
-                val entities = convRes.body()!!.conversations.map {
-                    ConversationEntity(
-                        id = it.id,
-                        titleEncrypted = vault.encryptString(it.title),
-                        updatedAtMs = it.updatedAt
-                    )
-                }
+                val models = convRes.body()!!.conversations.map { conversationDtoToModel(it) }
+                peerIdForActive = models.firstOrNull { it.id == activeConversationId }?.peerUserId.orEmpty()
+                val entities = models.map { encodeConversationEntity(it) }
                 if (entities.isNotEmpty()) dao.upsertConversations(entities)
             }
         }
@@ -918,16 +967,9 @@ class TelefamRepository(
             runCatching {
                 val msgRes = api.listMessages(authHeader, activeConversationId)
                 if (msgRes.isSuccessful && msgRes.body() != null) {
-                    val entities = msgRes.body()!!.messages.map {
-                        MessageEntity(
-                            id = it.id,
-                            conversationId = it.conversationId,
-                            senderId = it.senderId,
-                            clientMutationId = it.clientMutationId,
-                            bodyEncrypted = vault.encryptString(it.body),
-                            createdAtMs = it.createdAt,
-                            isPendingSync = false
-                        )
+                    val entities = msgRes.body()!!.messages.map { dto ->
+                        val model = decodeWireMessageInternal(dto, session.userId, peerIdForActive)
+                        encodeMessageEntity(model)
                     }
                     if (entities.isNotEmpty()) dao.upsertMessages(entities)
                 }
@@ -1840,4 +1882,207 @@ class TelefamRepository(
             RepoResult.Failure(bridge.sanitizeError(0))
         }
     }
+
+    // =========================================================================
+    // PRIVACY SETTINGS & CHAT/PROFILE THEMES
+    // =========================================================================
+
+    suspend fun loadCachedPrivacySettings(): PrivacySettingsDto? {
+        val raw = dao.getKv("privacy_settings_json") ?: return null
+        return runCatching {
+            privacySettingsAdapter.fromJson(vault.decryptString(raw))
+        }.getOrNull()
+    }
+
+    suspend fun cachePrivacySettings(dto: PrivacySettingsDto) {
+        dao.putKv(
+            EncryptedKvEntity(
+                "privacy_settings_json",
+                vault.encryptString(privacySettingsAdapter.toJson(dto))
+            )
+        )
+    }
+
+    suspend fun fetchPrivacySettings(): RepoResult<PrivacySettingsDto> {
+        return try {
+            val res = withAuthedApi { auth -> api.getPrivacySettings(auth) }
+                ?: return RepoResult.Failure(bridge.sanitizeError(401))
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                cachePrivacySettings(body)
+                RepoResult.Success(body)
+            } else {
+                RepoResult.Failure(bridge.sanitizeError(res.code()))
+            }
+        } catch (_: Exception) {
+            RepoResult.Failure(bridge.sanitizeError(0))
+        }
+    }
+
+    suspend fun updatePrivacySettings(request: UpdatePrivacySettingsRequest): RepoResult<PrivacySettingsDto> {
+        return try {
+            val res = withAuthedApi { auth -> api.updatePrivacySettings(auth, request) }
+                ?: return RepoResult.Failure(bridge.sanitizeError(401))
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                cachePrivacySettings(body)
+                RepoResult.Success(body)
+            } else {
+                RepoResult.Failure(bridge.sanitizeError(res.code()))
+            }
+        } catch (_: Exception) {
+            RepoResult.Failure(bridge.sanitizeError(0))
+        }
+    }
+
+    // =========================================================================
+    // E2EE CHAT, VOICE, STICKERS, NOTIFICATIONS & REALTIME HELPERS
+    // =========================================================================
+
+    suspend fun restoreSignalState() = restoreSignalStateInternal()
+
+    suspend fun persistSignalState() = persistSignalStateInternal()
+
+    suspend fun uploadLocalE2EEBundle(): Boolean = uploadLocalE2EEBundleInternal()
+
+    fun safetyNumber(peerUserId: String, peerIdentityPubB64: String): String {
+        if (peerUserId.isBlank() || peerIdentityPubB64.isBlank()) return ""
+        return signalEngine.safetyNumber(peerUserId, peerIdentityPubB64)
+    }
+
+    suspend fun openDirectConversation(targetUserId: String): RepoResult<ConversationModel> =
+        openDirectConversationInternal(targetUserId)
+
+    suspend fun fetchMessagesPaginated(
+        conversationId: String,
+        peerUserId: String,
+        beforeMs: Long? = null,
+        kind: String? = null,
+        limit: Int = 30
+    ): RepoResult<Pair<List<MessageModel>, Boolean>> =
+        fetchMessagesPaginatedInternal(conversationId, peerUserId, beforeMs, kind, limit)
+
+    suspend fun sendE2EEMessage(
+        conversationId: String,
+        peerUserId: String,
+        body: String,
+        kind: String = "text",
+        sticker: StickerItemDto? = null,
+        replyTo: MessageModel? = null,
+        replyToSenderName: String = ""
+    ): RepoResult<MessageModel> = sendE2EEMessageInternal(
+        conversationId, peerUserId, body, kind, sticker, replyTo, replyToSenderName
+    )
+
+    suspend fun sendE2EETextDirectFromNotification(
+        conversationId: String,
+        peerUserId: String,
+        text: String
+    ) {
+        restoreSignalStateInternal()
+        sendE2EEMessageInternal(conversationId, peerUserId, text, "text", null)
+    }
+
+    suspend fun sendVoiceNote(
+        conversationId: String,
+        peerUserId: String,
+        audioBytes: ByteArray,
+        durationMs: Int,
+        isViewOnce: Boolean,
+        viewOnceTimerSec: Int
+    ): RepoResult<MessageModel> = sendVoiceNoteInternal(
+        conversationId, peerUserId, audioBytes, durationMs, isViewOnce, viewOnceTimerSec
+    )
+
+    suspend fun downloadVoiceNote(messageId: String): Pair<ByteArray, VoiceDownloadDto>? =
+        downloadVoiceNoteInternal(messageId)
+
+    suspend fun consumeViewOnceVoice(messageId: String): Boolean =
+        consumeViewOnceVoiceInternal(messageId)
+
+    suspend fun loadCachedStickers(kind: String): List<StickerItemDto> =
+        loadCachedStickersInternal(kind)
+
+    suspend fun fetchStickers(
+        kind: String,
+        query: String,
+        cursor: String,
+        limit: Int = 24
+    ): RepoResult<StickersPageDto> = fetchStickersInternal(kind, query, cursor, limit)
+
+    suspend fun ackConversationSeen(conversationId: String) =
+        ackConversationSeenInternal(conversationId)
+
+    suspend fun registerPushToken(fcmToken: String) =
+        registerPushTokenInternal(fcmToken)
+
+    suspend fun updateConversationMember(conversationId: String, patch: Map<String, Boolean>): Boolean =
+        updateConversationMemberInternal(conversationId, patch)
+
+    suspend fun bulkConversationAction(conversationIds: List<String>, action: String): Boolean =
+        bulkConversationActionInternal(conversationIds, action)
+
+    suspend fun updateConversationTheme(
+        conversationId: String,
+        themeId: String,
+        bubbleColorHex: String
+    ): RepoResult<Unit> = updateConversationThemeInternal(conversationId, themeId, bubbleColorHex)
+
+    suspend fun reportScreenshotAttempt(conversationId: String) =
+        reportScreenshotAttemptInternal(conversationId)
+
+    suspend fun decodeRealtimeMessage(dto: MessageDto, myUserId: String, peerUserId: String): MessageModel =
+        decodeWireMessageInternal(dto, myUserId, peerUserId)
+
+    suspend fun upsertConversationModel(model: ConversationModel) {
+        dao.upsertConversations(listOf(encodeConversationEntity(model)))
+    }
+
+    suspend fun upsertMessageModel(model: MessageModel) {
+        dao.upsertMessages(listOf(encodeMessageEntity(model)))
+    }
+
+    suspend fun updateLocalConversationMeta(
+        conversationId: String,
+        transform: (ConversationModel) -> ConversationModel
+    ) = updateLocalConversationMetaInternal(conversationId, transform)
+
+    suspend fun updateLocalPeerPresence(peerUserId: String, online: Boolean, lastSeenMs: Long) =
+        updateLocalPeerPresenceInternal(peerUserId, online, lastSeenMs)
+
+    suspend fun markLocalMessagesDeliveryStatus(conversationId: String, myUserId: String, status: String) =
+        markLocalMessagesDeliveryStatusInternal(conversationId, myUserId, status)
+
+    suspend fun markLocalMessageViewOnceConsumed(conversationId: String, messageId: String) =
+        markLocalMessageViewOnceConsumedInternal(conversationId, messageId)
+
+    suspend fun toggleMessageReaction(conversationId: String, messageId: String, emoji: String): RepoResult<List<MessageReactionModel>> =
+        toggleMessageReactionInternal(conversationId, messageId, emoji)
+
+    suspend fun editE2EEMessage(msg: MessageModel, peerUserId: String, newBody: String): RepoResult<MessageModel> =
+        editE2EEMessageInternal(msg, peerUserId, newBody)
+
+    suspend fun deleteMessageScoped(msg: MessageModel, scope: String): RepoResult<Unit> =
+        deleteMessageScopedInternal(msg, scope)
+
+    suspend fun pinConversationMessage(conversationId: String, messageId: String, preview: String): RepoResult<Unit> =
+        pinConversationMessageInternal(conversationId, messageId, preview)
+
+    suspend fun forwardMessageToConversations(sourceMsg: MessageModel, targets: List<ConversationModel>): RepoResult<Int> =
+        forwardMessageToConversationsInternal(sourceMsg, targets)
+
+    suspend fun purgeUnsentMessageLocally(
+        conversationId: String,
+        messageId: String,
+        lastPreview: String? = null,
+        lastSenderId: String? = null,
+        lastStatus: String? = null,
+        lastAtMs: Long? = null
+    ) = purgeUnsentMessageLocallyInternal(conversationId, messageId, lastPreview, lastSenderId, lastStatus, lastAtMs)
+
+    suspend fun applyLocalMessageReactions(conversationId: String, messageId: String, reactions: List<MessageReactionModel>) =
+        applyLocalMessageReactionsInternal(conversationId, messageId, reactions)
+
+    suspend fun applyLocalMessageEdited(conversationId: String, messageId: String, body: String, editedAtMs: Long) =
+        applyLocalMessageEditedInternal(conversationId, messageId, body, editedAtMs)
 }

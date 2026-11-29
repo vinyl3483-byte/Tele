@@ -242,6 +242,47 @@ final class TelefamViewModel: ObservableObject {
     @Published var activeOwnerViewerItem: OwnerProfileItem? = nil
     @Published var ownerProfileToast: String? = nil
 
+    // Other User Profile navigation stack, viewer nicknames & multi-step report state
+    @Published var otherProfileStack: [OtherProfileInstanceStateIOS] = []
+    @Published var viewerNicknames: [String: String] = [:]
+    @Published var otherReportSheet: UserReportSheetStateIOS = UserReportSheetStateIOS()
+    @Published var otherProfileToast: String? = nil
+
+    // Privacy Settings & Dual-Mode Chat/Profile Themes
+    @Published var privacySettings: PrivacySettingsPayload = .defaultValue
+    @Published var isPrivacySettingsOpen: Bool = false
+    @Published var isThemeSelectorOpen: Bool = false
+    @Published var privacyToastMessage: String? = nil
+
+    // Individual E2EE Chat, Realtime WS, Stickers, Voice Notes & Media Filter state
+    @Published var wsConnected: Bool = false
+    @Published var typingConversations: [String: Int64] = [:]
+    @Published var hasMoreMessages: Bool = false
+    @Published var loadingOlderMessages: Bool = false
+    @Published var screenshotFlaggedNotice: String? = nil
+    @Published var selectedConversationIds: Set<String> = []
+    @Published var stickerTab: String = "sticker"
+    @Published var stickerSearchQuery: String = ""
+    @Published var stickerItems: [StickerItemIOS] = []
+    @Published var stickerCursor: String = ""
+    @Published var stickerHasMore: Bool = false
+    @Published var isLoadingStickers: Bool = false
+    @Published var isRecordingVoice: Bool = false
+    @Published var isPausedVoicePreview: Bool = false
+    @Published var voiceRecordingMs: Int = 0
+    @Published var voiceViewOnce: Bool = false
+    @Published var voiceViewOnceTimerSec: Int = 10
+    @Published var playingVoiceMessageId: String? = nil
+    @Published var activeViewOnceRemainingSec: Int = 0
+    @Published var mediaFilterItems: [ChatMessageItem] = []
+    @Published var isLoadingMediaFilter: Bool = false
+    @Published var e2eeBundleUploaded: Bool = false
+    @Published var chatToastMessage: String? = nil
+    @Published var replyingToMessage: ChatMessageItem? = nil
+    @Published var replyingToSenderName: String = ""
+    @Published var editingMessage: ChatMessageItem? = nil
+    @Published var forwardingMessage: ChatMessageItem? = nil
+
     // New Post composer state
     @Published var isPostComposerOpen: Bool = false
     @Published var postMode: PostTabModeIOS = .text
@@ -293,6 +334,8 @@ final class TelefamViewModel: ObservableObject {
     let core: TelefamCoreBridge
     let api: TelefamAPIClient
     let feedPlayback: FeedPlaybackManager
+    let signalEngine = TelefamSignalEngineIOS()
+    let realtime = TelefamRealtimeClientIOS()
     let appleSignIn = AppleSignInCoordinator()
     let deviceFP: String
     let hwAttest: String
@@ -303,9 +346,23 @@ final class TelefamViewModel: ObservableObject {
     private var songSearchTask: Task<Void, Never>?
     private var hashtagSearchTask: Task<Void, Never>?
     var feedSearchTask: Task<Void, Never>?
+    var stickerSearchTask: Task<Void, Never>?
+    var voiceRecTimer: Timer?
+    var viewOnceTimer: Timer?
+    var typingExpiryTimer: Timer?
+    var voiceRecorder: AVAudioRecorder?
+    var voicePlayer: AVAudioPlayer?
+    var recordedVoiceURL: URL?
+    var chimeEngine: AVAudioEngine?
+    var screenshotObserver: NSObjectProtocol?
     private var feedPlaybackCancellable: AnyCancellable?
     private var audioPlayer: AVPlayer?
     private var audioEndObserver: NSObjectProtocol?
+
+    func displayName(forUserId userId: String, fallback: String) -> String {
+        let nick = viewerNicknames[userId]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return nick.isEmpty ? fallback : nick
+    }
 
     var filteredContacts: [ContactUserItem] {
         let q = contactSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -318,17 +375,29 @@ final class TelefamViewModel: ObservableObject {
             case .following: matchesFilter = item.is_following
             case .friends: matchesFilter = item.is_following && item.follows_me
             }
+            let nick = (viewerNicknames[item.user_id] ?? "").lowercased()
             let matchesQuery = q.isEmpty ||
                 item.full_name.lowercased().contains(q) ||
-                item.username.lowercased().contains(q)
+                item.username.lowercased().contains(q) ||
+                nick.contains(q)
             return matchesFilter && matchesQuery
         }
     }
 
     var filteredConversations: [ConversationItem] {
         let q = homeSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return conversations }
-        return conversations.filter { $0.title.lowercased().contains(q) }
+        let active = conversations.filter { ($0.is_deleted != true) && ($0.is_archived != true) }
+        let matched = q.isEmpty ? active : active.filter { conv in
+            let title = conv.peer_user_id.map { displayName(forUserId: $0, fallback: conv.title) } ?? conv.title
+            let preview = conv.last_message_preview ?? ""
+            return title.lowercased().contains(q) || preview.lowercased().contains(q)
+        }
+        return matched.sorted { a, b in
+            let ap = a.is_pinned == true
+            let bp = b.is_pinned == true
+            if ap != bp { return ap && !bp }
+            return (a.last_message_at ?? a.updated_at) > (b.last_message_at ?? b.updated_at)
+        }
     }
 
     var filteredFeedPosts: [FeedPostItem] {
@@ -398,8 +467,12 @@ final class TelefamViewModel: ObservableObject {
         }
 
         restoreEncryptedSession()
+        restoreSignalStateFromVault()
         restoreEncryptedVideoFeedCaches()
         restoreOwnerProfileLocalCache()
+        restoreOtherProfileLocalCache()
+        restorePrivacySettingsCache()
+        setupChatSubsystem()
     }
 
     func toggleTheme() {
@@ -720,6 +793,10 @@ final class TelefamViewModel: ObservableObject {
 
     func syncAll(quality: TelefamNetworkQuality) async {
         guard let sess = session, sess.profile_completed, quality != .offline else { return }
+        if !e2eeBundleUploaded {
+            await uploadLocalE2EEBundle()
+        }
+        connectRealtimeWebSocket()
         let batchSize = TelefamCoreBridge.adaptiveBatchSize(netState: quality)
         if batchSize > 0 && core.pendingOutboxCount() > 0 {
             let batchJSON = core.peekOutboxBatch(maxItems: batchSize)
@@ -736,15 +813,13 @@ final class TelefamViewModel: ObservableObject {
             conversations = remoteConvs
             persistCachedConversations(remoteConvs)
         }
-        if let cid = selectedConversationId,
-           let remoteMsgs = try? await withAuthedRetry({ tok in
-               try await self.api.listMessages(token: tok, conversationId: cid)
-           }) {
-            messages = remoteMsgs
-            persistCachedMessages(conversationId: cid, items: remoteMsgs)
+        if let cid = selectedConversationId {
+            await selectConversation(cid)
         }
         await refreshContacts(reset: true, quality: quality)
         await refreshMyProfile(quality: quality)
+        await refreshPrivacySettings()
+        await refreshViewerNicknames(quality: quality)
         await refreshFeedPosts(quality: quality)
         await refreshVideoFeed(tab: videoFeedTab, reset: true, quality: quality)
         await refreshNotifications(quality: quality)
@@ -968,8 +1043,12 @@ final class TelefamViewModel: ObservableObject {
             }
         }
         stopSongPreview()
+        disconnectRealtimeWebSocket()
+        cancelVoiceRecording()
         feedPlayback.setFeedVisible(false)
         clearOwnerProfileLocalCache()
+        clearOtherProfileLocalCache()
+        clearPrivacySettingsLocalCache()
         core.vaultDelete(key: "session_json")
         core.vaultDelete(key: "conversations_json")
         core.vaultDelete(key: "contacts_cache_json")
@@ -981,6 +1060,16 @@ final class TelefamViewModel: ObservableObject {
         core.vaultDelete(key: "video_feed_saved_json")
         core.vaultDelete(key: "feed_recent_searches_json")
         core.vaultDelete(key: "notifications_json")
+        core.vaultDelete(key: "signal_state_json")
+        core.vaultDelete(key: "stickers_cache_sticker")
+        core.vaultDelete(key: "stickers_cache_gif")
+        core.vaultDelete(key: "stickers_cache_clip")
+        e2eeBundleUploaded = false
+        typingConversations = [:]
+        selectedConversationIds = []
+        stickerItems = []
+        mediaFilterItems = []
+        screenshotFlaggedNotice = nil
         session = nil
         myProfile = nil
         feedPosts = []
@@ -1609,7 +1698,7 @@ final class TelefamViewModel: ObservableObject {
         self.pendingSyncCount = core.pendingOutboxCount()
     }
 
-    private func persistCachedConversations(_ items: [ConversationItem]) {
+    func persistCachedConversations(_ items: [ConversationItem]) {
         if let data = try? JSONEncoder().encode(items) {
             let _ = core.vaultPut(key: "conversations_json", data: data)
         }
@@ -1639,7 +1728,7 @@ final class TelefamViewModel: ObservableObject {
         }
     }
 
-    private func persistCachedMessages(conversationId: String, items: [ChatMessageItem]) {
+    func persistCachedMessages(conversationId: String, items: [ChatMessageItem]) {
         if let data = try? JSONEncoder().encode(items) {
             let _ = core.vaultPut(key: "msgs_\(conversationId)", data: data)
         }

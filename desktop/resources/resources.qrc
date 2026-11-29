@@ -55,5 +55,8 @@
     <file>icons/ic_settings.svg</file>
     <file>icons/ic_grid_posts.svg</file>
     <file>icons/ic_bookmark_outline.svg</file>
+    <file>icons/ic_crown.svg</file>
+    <file>icons/ic_message_dots.svg</file>
+    <file>icons/ic_message_dots_white.svg</file>
   </qresource>
 </RCC>

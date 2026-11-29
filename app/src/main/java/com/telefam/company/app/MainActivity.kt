@@ -1,23 +1,34 @@
 package com.telefam.company.app
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -29,8 +40,32 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.telefam.company.app.network.UpdatePrivacySettingsRequest
+import com.telefam.company.app.notifications.TelefamNotificationHelper
 import com.telefam.company.app.ui.HomeTab
 import com.telefam.company.app.ui.TelefamViewModel
+import com.telefam.company.app.ui.cancelEditMessageChat
+import com.telefam.company.app.ui.cancelReplyMessageChat
+import com.telefam.company.app.ui.cancelVoiceRecordingChat
+import com.telefam.company.app.ui.clearChatToast
+import com.telefam.company.app.ui.clearMarkedConversationsChat
+import com.telefam.company.app.ui.confirmForwardMessageChat
+import com.telefam.company.app.ui.cycleVoiceViewOnceTimerChat
+import com.telefam.company.app.ui.deleteMessageScopedChat
+import com.telefam.company.app.ui.dismissForwardPickerChat
+import com.telefam.company.app.ui.flagScreenshotAttemptChat
+import com.telefam.company.app.ui.loadMediaLinksDocsChat
+import com.telefam.company.app.ui.loadOlderChatMessages
+import com.telefam.company.app.ui.loadStickersChat
+import com.telefam.company.app.ui.openConversationFromNotification
+import com.telefam.company.app.ui.openDirectChat
+import com.telefam.company.app.ui.openReportPeerInChat
+import com.telefam.company.app.ui.openForwardPickerChat
+import com.telefam.company.app.ui.performBulkConversationActionChat
+import com.telefam.company.app.ui.performConversationMemberActionChat
+import com.telefam.company.app.ui.pinOrUnpinMessageChat
+import com.telefam.company.app.ui.playMessageVoiceChat
+import com.telefam.company.app.ui.safetyNumberForActiveChat
 import com.telefam.company.app.ui.screens.AudioDiscoveryScreen
 import com.telefam.company.app.ui.screens.AuthScreen
 import com.telefam.company.app.ui.screens.FeedModalPlayerScreen
@@ -39,9 +74,27 @@ import com.telefam.company.app.ui.screens.HashtagDiscoveryScreen
 import com.telefam.company.app.ui.screens.LiveComingSoonScreen
 import com.telefam.company.app.ui.screens.OtherProfileScreen
 import com.telefam.company.app.ui.screens.PostCreatorScreen
+import com.telefam.company.app.ui.screens.PrivacySettingsScreen
 import com.telefam.company.app.ui.screens.ProfileSetupScreen
+import com.telefam.company.app.ui.screens.ThemeSelectorScreen
 import com.telefam.company.app.ui.screens.WorkspaceScreen
+import com.telefam.company.app.ui.selectStickerTabChat
+import com.telefam.company.app.ui.sendE2EEMessageChat
+import com.telefam.company.app.ui.sendRecordedVoiceNoteChat
+import com.telefam.company.app.ui.sendStickerChat
+import com.telefam.company.app.ui.sendTypingIndicatorChat
+import com.telefam.company.app.ui.showChatToast
 import com.telefam.company.app.ui.theme.TelefamTheme
+import com.telefam.company.app.ui.startEditMessageChat
+import com.telefam.company.app.ui.startReplyToMessageChat
+import com.telefam.company.app.ui.toggleBlockPeerInChat
+import com.telefam.company.app.ui.toggleMarkConversationChat
+import com.telefam.company.app.ui.toggleMessageReactionChat
+import com.telefam.company.app.ui.toggleVoicePreviewPlayChat
+import com.telefam.company.app.ui.toggleVoiceRecordingChat
+import com.telefam.company.app.ui.toggleVoiceViewOnceChat
+import com.telefam.company.app.ui.updateConversationThemeChat
+import com.telefam.company.app.ui.updateStickerSearchChat
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -90,6 +143,45 @@ class MainActivity : ComponentActivity() {
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
+            val activeConversation = conversations.firstOrNull { it.id == state.selectedConversationId }
+
+            var requestedNotifications by remember { mutableStateOf(false) }
+            val notifPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) {
+                    TelefamNotificationHelper.registerCurrentFcmToken(this@MainActivity)
+                }
+            }
+
+            LaunchedEffect(currentSession?.userId, currentSession?.profileCompleted) {
+                if (currentSession != null && currentSession.profileCompleted && !requestedNotifications) {
+                    requestedNotifications = true
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        TelefamNotificationHelper.registerCurrentFcmToken(this@MainActivity)
+                    }
+                }
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                DisposableEffect(this@MainActivity) {
+                    val callback = Activity.ScreenCaptureCallback {
+                        viewModel.flagScreenshotAttemptChat()
+                    }
+                    registerScreenCaptureCallback(mainExecutor, callback)
+                    onDispose {
+                        runCatching { unregisterScreenCaptureCallback(callback) }
+                    }
+                }
+            }
+
             val isImmersiveDarkOverlay = currentSession != null &&
                 currentSession.profileCompleted &&
                 !state.isEditingProfile &&
@@ -103,11 +195,19 @@ class MainActivity : ComponentActivity() {
                         videoFeedState.isLiveScreenOpen
                     )
 
+            val blockScreenshots = state.privacySettings.whoCanScreenshot.equals("nobody", ignoreCase = true) ||
+                activeConversation?.allowScreenshot == false
+
             SideEffect {
                 val window = (view.context as? Activity)?.window ?: return@SideEffect
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = false
                 controller.isAppearanceLightNavigationBars = !state.isDarkTheme && !isImmersiveDarkOverlay
+                if (blockScreenshots) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
             }
 
             TelefamTheme(darkTheme = state.isDarkTheme) {
@@ -232,8 +332,52 @@ class MainActivity : ComponentActivity() {
                                 onMarkNotificationsRead = viewModel::markNotificationsRead,
                                 onSyncNow = viewModel::syncNow,
                                 onEditProfile = viewModel::openEditProfile,
+                                onOpenPrivacySettings = viewModel::openPrivacySettings,
                                 onSignOut = viewModel::signOut,
-                                onOpenUserProfile = viewModel::openUserProfile
+                                onOpenUserProfile = viewModel::openUserProfile,
+                                selectedChatThemeId = state.privacySettings.selectedThemeId,
+                                copyMessagesAllowed = !state.privacySettings.copyMessages.equals("nobody", ignoreCase = true),
+                                chatState = state.chatState,
+                                privacySettings = state.privacySettings,
+                                safetyNumber = viewModel.safetyNumberForActiveChat(),
+                                onLoadOlderMessages = { viewModel.loadOlderChatMessages() },
+                                onSendE2EEMessage = { viewModel.sendE2EEMessageChat(it) },
+                                onSendSticker = { viewModel.sendStickerChat(it) },
+                                onTypingChanged = { viewModel.sendTypingIndicatorChat(it) },
+                                onSelectStickerTab = { viewModel.selectStickerTabChat(it) },
+                                onStickerSearchChange = { viewModel.updateStickerSearchChat(it) },
+                                onLoadMoreStickers = { viewModel.loadStickersChat(reset = false) },
+                                onToggleVoiceRecord = { viewModel.toggleVoiceRecordingChat() },
+                                onToggleVoicePreviewPlay = { viewModel.toggleVoicePreviewPlayChat() },
+                                onCancelVoiceRecord = { viewModel.cancelVoiceRecordingChat() },
+                                onToggleVoiceViewOnce = { viewModel.toggleVoiceViewOnceChat() },
+                                onCycleVoiceViewOnceTimer = { viewModel.cycleVoiceViewOnceTimerChat() },
+                                onSendRecordedVoice = { viewModel.sendRecordedVoiceNoteChat() },
+                                onPlayVoiceMessage = { viewModel.playMessageVoiceChat(it) },
+                                onConversationMemberAction = { cid, action, value ->
+                                    viewModel.performConversationMemberActionChat(cid, action, value)
+                                },
+                                onToggleMarkConversation = { viewModel.toggleMarkConversationChat(it) },
+                                onClearMarkedConversations = { viewModel.clearMarkedConversationsChat() },
+                                onBulkConversationAction = { viewModel.performBulkConversationActionChat(it) },
+                                onUpdateConversationTheme = { cid, themeId, hex ->
+                                    viewModel.updateConversationThemeChat(cid, themeId, hex)
+                                },
+                                onLoadMediaLinksDocs = { viewModel.loadMediaLinksDocsChat(it) },
+                                onBlockUserInChat = { viewModel.toggleBlockPeerInChat(it) },
+                                onReportUserInChat = { viewModel.openReportPeerInChat(it) },
+                                onShowChatToast = { viewModel.showChatToast(it) },
+                                onClearChatToast = { viewModel.clearChatToast() },
+                                onReplyToMessage = { viewModel.startReplyToMessageChat(it) },
+                                onCancelReply = { viewModel.cancelReplyMessageChat() },
+                                onStartEditMessage = { viewModel.startEditMessageChat(it) },
+                                onCancelEdit = { viewModel.cancelEditMessageChat() },
+                                onToggleMessageReaction = { m, e -> viewModel.toggleMessageReactionChat(m, e) },
+                                onPinOrUnpinMessage = { cid, m -> viewModel.pinOrUnpinMessageChat(cid, m) },
+                                onOpenForwardPicker = { viewModel.openForwardPickerChat(it) },
+                                onDismissForwardPicker = { viewModel.dismissForwardPickerChat() },
+                                onConfirmForward = { viewModel.confirmForwardMessageChat(it) },
+                                onDeleteMessageScoped = { m, scope -> viewModel.deleteMessageScopedChat(m, scope) }
                             )
 
                             if (videoFeedState.isLiveScreenOpen) {
@@ -290,7 +434,8 @@ class MainActivity : ComponentActivity() {
                                     onTogglePostLike = viewModel::toggleOtherPostLike,
                                     onTogglePostSave = viewModel::toggleOtherPostSave,
                                     onShowToast = viewModel::showOtherProfileToast,
-                                    onClearToast = viewModel::clearOtherProfileToast
+                                    onClearToast = viewModel::clearOtherProfileToast,
+                                    onMessageClick = { viewModel.openDirectChat(topOther.userId) }
                                 )
                             }
 
@@ -335,6 +480,61 @@ class MainActivity : ComponentActivity() {
                                     onClose = { viewModel.feedController.closeModalFeedPlayer() }
                                 )
                             }
+
+                            if (state.isPrivacySettingsOpen) {
+                                PrivacySettingsScreen(
+                                    isDarkTheme = state.isDarkTheme,
+                                    settings = state.privacySettings,
+                                    toastMessage = state.privacyToastMessage,
+                                    onBack = viewModel::closePrivacySettings,
+                                    onUpdateScreenshot = { v ->
+                                        viewModel.updatePrivacySetting(UpdatePrivacySettingsRequest(whoCanScreenshot = v))
+                                    },
+                                    onUpdateOnline = { v ->
+                                        viewModel.updatePrivacySetting(UpdatePrivacySettingsRequest(onlineIndicators = v))
+                                    },
+                                    onUpdateTyping = { v ->
+                                        viewModel.updatePrivacySetting(UpdatePrivacySettingsRequest(typingIndicators = v))
+                                    },
+                                    onUpdateReadReceipt = { v ->
+                                        viewModel.updatePrivacySetting(UpdatePrivacySettingsRequest(readReceipts = v))
+                                    },
+                                    onUpdateForward = { v ->
+                                        viewModel.updatePrivacySetting(UpdatePrivacySettingsRequest(forwardMessage = v))
+                                    },
+                                    onUpdateCopy = { v ->
+                                        viewModel.updatePrivacySetting(UpdatePrivacySettingsRequest(copyMessages = v))
+                                    },
+                                    onUpdateSaveMedia = { v ->
+                                        viewModel.updatePrivacySetting(UpdatePrivacySettingsRequest(saveMedia = v))
+                                    },
+                                    onUpdateMessageRequest = { v ->
+                                        viewModel.updatePrivacySetting(UpdatePrivacySettingsRequest(messageRequest = v))
+                                    },
+                                    onUpdateCall = { v ->
+                                        viewModel.updatePrivacySetting(UpdatePrivacySettingsRequest(callPermission = v))
+                                    },
+                                    onUpdateChangeThemePermission = { v ->
+                                        viewModel.updatePrivacySetting(UpdatePrivacySettingsRequest(changeThemePermission = v))
+                                    },
+                                    onOpenThemeSelector = viewModel::openThemeSelector,
+                                    onClearToast = viewModel::clearPrivacyToast
+                                )
+                            }
+
+                            if (state.isThemeSelectorOpen) {
+                                val ownerName = state.myProfile?.fullName
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: currentSession.displayName.ifBlank { "Telefam User" }
+                                ThemeSelectorScreen(
+                                    isDarkTheme = state.isDarkTheme,
+                                    selectedThemeId = state.privacySettings.selectedThemeId,
+                                    ownerDisplayName = ownerName,
+                                    onToggleAppThemeMode = viewModel::toggleTheme,
+                                    onSelectTheme = viewModel::selectChatTheme,
+                                    onClose = viewModel::closeThemeSelector
+                                )
+                            }
                         }
                     }
                 }
@@ -348,6 +548,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDeepLinkIntent(intent: Intent?) {
+        val convId = intent?.getStringExtra(TelefamNotificationHelper.EXTRA_CONVERSATION_ID)
+        if (!convId.isNullOrBlank()) {
+            viewModel.openConversationFromNotification(convId)
+            return
+        }
         val uri = intent?.data ?: return
         val token = uri.getQueryParameter("token") ?: return
         val email = uri.getQueryParameter("email")

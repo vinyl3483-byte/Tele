@@ -701,24 +701,36 @@ struct OwnerProfileView: View {
                         .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
                 } else {
                     List(viewModel.ownerConnectionsUsers) { user in
+                        let shownName = viewModel.displayName(
+                            forUserId: user.user_id,
+                            fallback: user.full_name.isEmpty ? user.username : user.full_name
+                        )
                         HStack(spacing: 12) {
-                            Circle()
-                                .fill(brandRed.opacity(0.14))
-                                .frame(width: 44, height: 44)
-                                .overlay(
-                                    Text(String((user.full_name.isEmpty ? user.username : user.full_name).prefix(2)).uppercased())
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundColor(brandRed)
-                                )
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(user.full_name.isEmpty ? user.username : user.full_name)
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundColor(TelefamColors.inkPrimary(isDark: isDark))
-                                Text("@\(user.username)")
-                                    .font(.system(size: 13))
-                                    .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
+                            HStack(spacing: 12) {
+                                Circle()
+                                    .fill(brandRed.opacity(0.14))
+                                    .frame(width: 44, height: 44)
+                                    .overlay(
+                                        Text(String(shownName.prefix(2)).uppercased())
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundColor(brandRed)
+                                    )
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(shownName)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundColor(TelefamColors.inkPrimary(isDark: isDark))
+                                    Text("@\(user.username)")
+                                        .font(.system(size: 13))
+                                        .foregroundColor(TelefamColors.inkSecondary(isDark: isDark))
+                                }
+                                Spacer(minLength: 0)
                             }
-                            Spacer()
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                viewModel.ownerConnectionsMode = nil
+                                viewModel.openUserProfile(userId: user.user_id, quality: networkQuality)
+                            }
+
                             Button {
                                 Task { await viewModel.toggleConnectionFollow(user, quality: networkQuality) }
                             } label: {
@@ -734,6 +746,7 @@ struct OwnerProfileView: View {
                                     )
                                     .clipShape(Capsule())
                             }
+                            .buttonStyle(.plain)
                         }
                         .padding(.vertical, 4)
                     }
@@ -849,7 +862,7 @@ struct OwnerProfileView: View {
     }
 }
 
-private enum OwnerSlideSource {
+enum OwnerSlideSource {
     case localPath(String)
     case remote(String)
 }
@@ -914,7 +927,7 @@ private struct OwnerTopCrimsonWaveView: View {
     }
 }
 
-private struct OwnerCoverBottomArch: Shape {
+struct OwnerCoverBottomArch: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
         p.move(to: CGPoint(x: 0, y: rect.height))
@@ -929,7 +942,7 @@ private struct OwnerCoverBottomArch: Shape {
     }
 }
 
-private struct OwnerAvatarImageView: View {
+struct OwnerAvatarImageView: View {
     let localPath: String?
     let avatarData: Data?
     let remotePath: String?
@@ -965,7 +978,7 @@ private struct OwnerAvatarImageView: View {
     }
 }
 
-private struct OwnerSlideImageView: View {
+struct OwnerSlideImageView: View {
     let source: OwnerSlideSource
     let api: TelefamAPIClient
     let token: String?
@@ -1004,7 +1017,7 @@ private struct OwnerSlideImageView: View {
     }
 }
 
-private struct OwnerProfileGridTileView: View {
+struct OwnerProfileGridTileView: View {
     let item: OwnerProfileItem
     let api: TelefamAPIClient
     let token: String?
@@ -1076,7 +1089,7 @@ private struct OwnerProfileGridTileView: View {
     }
 }
 
-private func formatCompactCount(_ raw: Int64) -> String {
+func formatCompactCount(_ raw: Int64) -> String {
     if raw >= 1_000_000 {
         return String(format: "%.1fM", Double(raw) / 1_000_000.0).replacingOccurrences(of: ".0M", with: "M")
     }
@@ -1086,7 +1099,7 @@ private func formatCompactCount(_ raw: Int64) -> String {
     return String(raw)
 }
 
-private func ownerColorFromHex(_ raw: String, fallback: Color) -> Color {
+func ownerColorFromHex(_ raw: String, fallback: Color) -> Color {
     var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     if clean.hasPrefix("#") { clean.removeFirst() }
     guard clean.count == 6, let val = UInt64(clean, radix: 16) else { return fallback }

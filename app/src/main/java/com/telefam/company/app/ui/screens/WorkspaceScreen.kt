@@ -106,7 +106,34 @@ import com.telefam.company.app.ui.OwnerProfileTab
 import com.telefam.company.app.ui.OwnerProfileUiState
 import com.telefam.company.app.ui.VideoFeedUiState
 import com.telefam.company.app.ui.components.swipeBackEdge
+import com.telefam.company.app.ui.theme.ChatThemeWallpaperCanvas
+import com.telefam.company.app.ui.theme.TelefamChatThemes
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.MarkChatRead
+import androidx.compose.material.icons.rounded.MarkChatUnread
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.telefam.company.app.network.PrivacySettingsDto
+import com.telefam.company.app.network.StickerItemDto
+import com.telefam.company.app.ui.ChatFeatureUiState
+import com.telefam.company.app.ui.components.parseHexColorOrNull
 import kotlinx.coroutines.flow.distinctUntilChanged
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun WorkspaceScreen(
@@ -161,8 +188,48 @@ fun WorkspaceScreen(
     onMarkNotificationsRead: () -> Unit,
     onSyncNow: () -> Unit,
     onEditProfile: () -> Unit,
+    onOpenPrivacySettings: () -> Unit = {},
     onSignOut: () -> Unit,
-    onOpenUserProfile: (String) -> Unit = {}
+    onOpenUserProfile: (String) -> Unit = {},
+    selectedChatThemeId: String = "classic_home",
+    copyMessagesAllowed: Boolean = true,
+    chatState: ChatFeatureUiState = ChatFeatureUiState(),
+    privacySettings: PrivacySettingsDto = PrivacySettingsDto(),
+    safetyNumber: String = "",
+    onLoadOlderMessages: () -> Unit = {},
+    onSendE2EEMessage: (String) -> Unit = onSendMessage,
+    onSendSticker: (StickerItemDto) -> Unit = {},
+    onTypingChanged: (Boolean) -> Unit = {},
+    onSelectStickerTab: (String) -> Unit = {},
+    onStickerSearchChange: (String) -> Unit = {},
+    onLoadMoreStickers: () -> Unit = {},
+    onToggleVoiceRecord: () -> Unit = {},
+    onToggleVoicePreviewPlay: () -> Unit = {},
+    onCancelVoiceRecord: () -> Unit = {},
+    onToggleVoiceViewOnce: () -> Unit = {},
+    onCycleVoiceViewOnceTimer: () -> Unit = {},
+    onSendRecordedVoice: () -> Unit = {},
+    onPlayVoiceMessage: (MessageModel) -> Unit = {},
+    onConversationMemberAction: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onToggleMarkConversation: (String) -> Unit = {},
+    onClearMarkedConversations: () -> Unit = {},
+    onBulkConversationAction: (String) -> Unit = {},
+    onUpdateConversationTheme: (String, String, String) -> Unit = { _, _, _ -> },
+    onLoadMediaLinksDocs: (String) -> Unit = {},
+    onBlockUserInChat: (ConversationModel) -> Unit = {},
+    onReportUserInChat: (String) -> Unit = {},
+    onShowChatToast: (String) -> Unit = {},
+    onClearChatToast: () -> Unit = {},
+    onReplyToMessage: (MessageModel) -> Unit = {},
+    onCancelReply: () -> Unit = {},
+    onStartEditMessage: (MessageModel) -> Unit = {},
+    onCancelEdit: () -> Unit = {},
+    onToggleMessageReaction: (MessageModel, String) -> Unit = { _, _ -> },
+    onPinOrUnpinMessage: (String, MessageModel?) -> Unit = { _, _ -> },
+    onOpenForwardPicker: (MessageModel) -> Unit = {},
+    onDismissForwardPicker: () -> Unit = {},
+    onConfirmForward: (List<ConversationModel>) -> Unit = {},
+    onDeleteMessageScoped: (MessageModel, String) -> Unit = { _, _ -> }
 ) {
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showNotificationsDialog by remember { mutableStateOf(false) }
@@ -191,9 +258,23 @@ fun WorkspaceScreen(
         }
     }
 
+    LaunchedEffect(chatState.chatToastMessage) {
+        val msg = chatState.chatToastMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(msg)
+            onClearChatToast()
+        }
+    }
+
     val filteredConversations = remember(conversations, homeSearchQuery) {
         val q = homeSearchQuery.trim().lowercase()
-        if (q.isEmpty()) conversations else conversations.filter { it.title.lowercase().contains(q) }
+        if (q.isEmpty()) conversations else conversations.filter {
+            it.title.lowercase().contains(q) ||
+                it.peerFullName.lowercase().contains(q) ||
+                it.peerUsername.lowercase().contains(q) ||
+                it.lastMessagePreview.lowercase().contains(q)
+        }
     }
 
     val unreadCount = remember(notifications) { notifications.count { !it.isRead } }
@@ -204,27 +285,30 @@ fun WorkspaceScreen(
 
     val isImmersiveFeed = activeTab == HomeTab.FEEDS
     val isEdgeToEdgeProfile = activeTab == HomeTab.PROFILE
-    val rootModifier = Modifier
-        .fillMaxSize()
-        .background(
-            when {
-                isImmersiveFeed -> Color.Black
-                isEdgeToEdgeProfile -> MaterialTheme.colorScheme.background
-                else -> MaterialTheme.colorScheme.primary
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWide = maxWidth >= 600.dp
+        val isFullScreenThread = !isWide && activeTab == HomeTab.CHATS && selectedConversation != null
+        val rootModifier = Modifier
+            .fillMaxSize()
+            .background(
+                when {
+                    isImmersiveFeed -> Color.Black
+                    isEdgeToEdgeProfile || isFullScreenThread -> MaterialTheme.colorScheme.background
+                    else -> MaterialTheme.colorScheme.primary
+                }
+            )
+            .let { m ->
+                if (isImmersiveFeed || isEdgeToEdgeProfile || isFullScreenThread) m
+                else m.windowInsetsPadding(WindowInsets.statusBars)
             }
-        )
-        .let { m -> if (isImmersiveFeed || isEdgeToEdgeProfile) m else m.windowInsetsPadding(WindowInsets.statusBars) }
-        .windowInsetsPadding(WindowInsets.navigationBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
 
-    Box(modifier = rootModifier) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val isWide = maxWidth >= 600.dp
-
+        Box(modifier = rootModifier) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    when (activeTab) {
-                        HomeTab.FEEDS, HomeTab.PROFILE -> Unit
-                        HomeTab.CONTACTS -> {
+                    when {
+                        activeTab == HomeTab.FEEDS || activeTab == HomeTab.PROFILE || isFullScreenThread -> Unit
+                        activeTab == HomeTab.CONTACTS -> {
                             ContactsTopBar(
                                 isDarkTheme = isDarkTheme,
                                 searchQuery = contactSearchQuery,
@@ -256,6 +340,10 @@ fun WorkspaceScreen(
                                     showMoreMenu = false
                                     onEditProfile()
                                 },
+                                onPrivacySettingsClick = {
+                                    showMoreMenu = false
+                                    onOpenPrivacySettings()
+                                },
                                 onSignOutClick = {
                                     showMoreMenu = false
                                     onSignOut()
@@ -264,7 +352,7 @@ fun WorkspaceScreen(
                         }
                     }
 
-                    val bodyShape = if (activeTab == HomeTab.CONTACTS || isImmersiveFeed || isEdgeToEdgeProfile) {
+                    val bodyShape = if (activeTab == HomeTab.CONTACTS || isImmersiveFeed || isEdgeToEdgeProfile || isFullScreenThread) {
                         RoundedCornerShape(0.dp)
                     } else {
                         RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
@@ -372,12 +460,23 @@ fun WorkspaceScreen(
                                         } else {
                                             ConversationListPane(
                                                 modifier = Modifier
-                                                    .width(320.dp)
+                                                    .width(340.dp)
                                                     .fillMaxHeight(),
                                                 conversations = filteredConversations,
+                                                currentUserId = session.userId,
                                                 selectedId = selectedConversationId,
+                                                isDarkTheme = isDarkTheme,
+                                                chatState = chatState,
+                                                privacySettings = privacySettings,
                                                 onSelectConversation = { onSelectConversation(it) },
                                                 onNewChatClick = { showNewChatDialog = true },
+                                                onRefresh = onSyncNow,
+                                                onMemberAction = onConversationMemberAction,
+                                                onToggleMark = onToggleMarkConversation,
+                                                onClearMarked = onClearMarkedConversations,
+                                                onBulkAction = onBulkConversationAction,
+                                                onUpdateTheme = onUpdateConversationTheme,
+                                                onShowToast = onShowChatToast,
                                                 onBottomBarVisibilityChange = { isBottomBarVisible = it }
                                             )
                                             HorizontalDivider(
@@ -392,14 +491,51 @@ fun WorkspaceScreen(
                                                     .fillMaxHeight()
                                             ) {
                                                 if (selectedConversation != null) {
-                                                    ChatThreadPane(
+                                                    ChatThreadScreen(
                                                         conversation = selectedConversation,
                                                         currentUserId = session.userId,
                                                         messages = messages,
+                                                        chatState = chatState,
+                                                        privacySettings = privacySettings,
+                                                        isDarkTheme = isDarkTheme,
+                                                        defaultThemeId = selectedChatThemeId,
+                                                        safetyNumber = safetyNumber,
                                                         showBackButton = false,
                                                         onBack = { onSelectConversation(null) },
-                                                        onSendMessage = onSendMessage,
-                                                        onDeleteMessage = onDeleteMessage
+                                                        onOpenPeerProfile = onOpenUserProfile,
+                                                        onLoadOlderMessages = onLoadOlderMessages,
+                                                        onSendMessage = onSendE2EEMessage,
+                                                        onSendSticker = onSendSticker,
+                                                        onDeleteMessage = onDeleteMessage,
+                                                        onTypingChanged = onTypingChanged,
+                                                        onSelectStickerTab = onSelectStickerTab,
+                                                        onStickerSearchChange = onStickerSearchChange,
+                                                        onLoadMoreStickers = onLoadMoreStickers,
+                                                        onToggleVoiceRecord = onToggleVoiceRecord,
+                                                        onToggleVoicePreviewPlay = onToggleVoicePreviewPlay,
+                                                        onCancelVoiceRecord = onCancelVoiceRecord,
+                                                        onToggleVoiceViewOnce = onToggleVoiceViewOnce,
+                                                        onCycleVoiceViewOnceTimer = onCycleVoiceViewOnceTimer,
+                                                        onSendRecordedVoice = onSendRecordedVoice,
+                                                        onPlayVoiceMessage = onPlayVoiceMessage,
+                                                        onUpdateConversationTheme = { th, hex ->
+                                                            onUpdateConversationTheme(selectedConversation.id, th, hex)
+                                                        },
+                                                        onLoadMediaLinksDocs = onLoadMediaLinksDocs,
+                                                        onBlockToggle = onBlockUserInChat,
+                                                        onReportPeer = onReportUserInChat,
+                                                        onShowToast = onShowChatToast,
+                                                        conversations = conversations,
+                                                        onReplyToMessage = onReplyToMessage,
+                                                        onCancelReply = onCancelReply,
+                                                        onStartEditMessage = onStartEditMessage,
+                                                        onCancelEdit = onCancelEdit,
+                                                        onToggleReaction = onToggleMessageReaction,
+                                                        onPinOrUnpinMessage = onPinOrUnpinMessage,
+                                                        onOpenForwardPicker = onOpenForwardPicker,
+                                                        onDismissForwardPicker = onDismissForwardPicker,
+                                                        onConfirmForward = onConfirmForward,
+                                                        onDeleteMessageScoped = onDeleteMessageScoped
                                                     )
                                                 } else {
                                                     EmptyHomeConversations(
@@ -477,15 +613,51 @@ fun WorkspaceScreen(
 
                                 HomeTab.CHATS -> {
                                     if (selectedConversation != null) {
-                                        BackHandler { onSelectConversation(null) }
-                                        ChatThreadPane(
+                                        ChatThreadScreen(
                                             conversation = selectedConversation,
                                             currentUserId = session.userId,
                                             messages = messages,
+                                            chatState = chatState,
+                                            privacySettings = privacySettings,
+                                            isDarkTheme = isDarkTheme,
+                                            defaultThemeId = selectedChatThemeId,
+                                            safetyNumber = safetyNumber,
                                             showBackButton = true,
                                             onBack = { onSelectConversation(null) },
-                                            onSendMessage = onSendMessage,
-                                            onDeleteMessage = onDeleteMessage
+                                            onOpenPeerProfile = onOpenUserProfile,
+                                            onLoadOlderMessages = onLoadOlderMessages,
+                                            onSendMessage = onSendE2EEMessage,
+                                            onSendSticker = onSendSticker,
+                                            onDeleteMessage = onDeleteMessage,
+                                            onTypingChanged = onTypingChanged,
+                                            onSelectStickerTab = onSelectStickerTab,
+                                            onStickerSearchChange = onStickerSearchChange,
+                                            onLoadMoreStickers = onLoadMoreStickers,
+                                            onToggleVoiceRecord = onToggleVoiceRecord,
+                                            onToggleVoicePreviewPlay = onToggleVoicePreviewPlay,
+                                            onCancelVoiceRecord = onCancelVoiceRecord,
+                                            onToggleVoiceViewOnce = onToggleVoiceViewOnce,
+                                            onCycleVoiceViewOnceTimer = onCycleVoiceViewOnceTimer,
+                                            onSendRecordedVoice = onSendRecordedVoice,
+                                            onPlayVoiceMessage = onPlayVoiceMessage,
+                                            onUpdateConversationTheme = { th, hex ->
+                                                onUpdateConversationTheme(selectedConversation.id, th, hex)
+                                            },
+                                            onLoadMediaLinksDocs = onLoadMediaLinksDocs,
+                                            onBlockToggle = onBlockUserInChat,
+                                            onReportPeer = onReportUserInChat,
+                                            onShowToast = onShowChatToast,
+                                            conversations = conversations,
+                                            onReplyToMessage = onReplyToMessage,
+                                            onCancelReply = onCancelReply,
+                                            onStartEditMessage = onStartEditMessage,
+                                            onCancelEdit = onCancelEdit,
+                                            onToggleReaction = onToggleMessageReaction,
+                                            onPinOrUnpinMessage = onPinOrUnpinMessage,
+                                            onOpenForwardPicker = onOpenForwardPicker,
+                                            onDismissForwardPicker = onDismissForwardPicker,
+                                            onConfirmForward = onConfirmForward,
+                                            onDeleteMessageScoped = onDeleteMessageScoped
                                         )
                                     } else if (filteredConversations.isEmpty()) {
                                         EmptyHomeConversations(
@@ -496,9 +668,20 @@ fun WorkspaceScreen(
                                         ConversationListPane(
                                             modifier = Modifier.fillMaxSize(),
                                             conversations = filteredConversations,
+                                            currentUserId = session.userId,
                                             selectedId = selectedConversationId,
+                                            isDarkTheme = isDarkTheme,
+                                            chatState = chatState,
+                                            privacySettings = privacySettings,
                                             onSelectConversation = { onSelectConversation(it) },
                                             onNewChatClick = { showNewChatDialog = true },
+                                            onRefresh = onSyncNow,
+                                            onMemberAction = onConversationMemberAction,
+                                            onToggleMark = onToggleMarkConversation,
+                                            onClearMarked = onClearMarkedConversations,
+                                            onBulkAction = onBulkConversationAction,
+                                            onUpdateTheme = onUpdateConversationTheme,
+                                            onShowToast = onShowChatToast,
                                             onBottomBarVisibilityChange = { isBottomBarVisible = it }
                                         )
                                     }
@@ -655,6 +838,7 @@ private fun HomeTopBar(
     onDismissMoreMenu: () -> Unit,
     onSyncClick: () -> Unit,
     onEditProfileClick: () -> Unit,
+    onPrivacySettingsClick: () -> Unit,
     onSignOutClick: () -> Unit
 ) {
     val pillBg = if (isDarkTheme) Color(0xFF1E1F24) else Color(0xFFA60B0B)
@@ -813,6 +997,22 @@ private fun HomeTopBar(
                         )
                     },
                     onClick = onEditProfileClick
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(id = R.string.action_privacy_settings)) },
+                    leadingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("🔒", fontSize = 11.sp)
+                        }
+                    },
+                    modifier = Modifier.testTag("menu_privacy_settings"),
+                    onClick = onPrivacySettingsClick
                 )
                 DropdownMenuItem(
                     text = { Text(stringResource(id = R.string.action_sign_out), color = MaterialTheme.colorScheme.primary) },
@@ -1123,18 +1323,34 @@ private fun HomeNavigationRail(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationListPane(
     modifier: Modifier,
     conversations: List<ConversationModel>,
+    currentUserId: String,
     selectedId: String?,
+    isDarkTheme: Boolean,
+    chatState: ChatFeatureUiState,
+    privacySettings: PrivacySettingsDto,
     onSelectConversation: (String) -> Unit,
     onNewChatClick: () -> Unit,
+    onRefresh: () -> Unit,
+    onMemberAction: (String, String, Boolean) -> Unit,
+    onToggleMark: (String) -> Unit,
+    onClearMarked: () -> Unit,
+    onBulkAction: (String) -> Unit,
+    onUpdateTheme: (String, String, String) -> Unit,
+    onShowToast: (String) -> Unit,
     onBottomBarVisibilityChange: (Boolean) -> Unit
 ) {
     val listState = rememberLazyListState()
     var prevIndex by remember { mutableIntStateOf(0) }
     var prevOffset by remember { mutableIntStateOf(0) }
+    var isRefreshing by remember { mutableStateOf(false) }
+    var menuConversationId by remember { mutableStateOf<String?>(null) }
+    var themePickerConversation by remember { mutableStateOf<ConversationModel?>(null) }
+    val markModeActive = chatState.selectedConversationIds.isNotEmpty()
 
     LaunchedEffect(listState) {
         snapshotFlow {
@@ -1158,50 +1374,350 @@ private fun ConversationListPane(
     }
 
     Box(modifier = modifier.background(MaterialTheme.colorScheme.background)) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 14.dp, start = 14.dp, end = 14.dp, bottom = 84.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(conversations, key = { it.id }) { conv ->
-                val isSelected = conv.id == selectedId
+        Column(modifier = Modifier.fillMaxSize()) {
+            AnimatedVisibility(visible = markModeActive) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectConversation(conv.id) }
-                        .testTag("conversation_item_${conv.id}")
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onClearMarked,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Cancel mark")
+                            }
                             Text(
-                                text = conv.title.take(1).uppercase(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary
+                                text = "${chatState.selectedConversationIds.size} selected",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = conv.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IconButton(
+                                onClick = { onBulkAction("archive") },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("home_bulk_archive_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Archive,
+                                    contentDescription = stringResource(id = R.string.chat_home_archive)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onBulkAction("delete") },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("home_bulk_delete_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = stringResource(id = R.string.chat_home_delete),
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = {
+                    isRefreshing = true
+                    onRefresh()
+                    isRefreshing = false
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("home_conversations_list"),
+                    contentPadding = PaddingValues(top = 10.dp, start = 12.dp, end = 12.dp, bottom = 86.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(conversations, key = { it.id }) { conv ->
+                        val isSelected = conv.id == selectedId
+                        val isMarked = chatState.selectedConversationIds.contains(conv.id)
+                        val displayTitle = conv.peerFullName.ifBlank { conv.title }
+                        val isTyping = chatState.typingConversations.containsKey(conv.id) &&
+                            conv.allowTypingIndicators &&
+                            !privacySettings.typingIndicators.equals("nobody", ignoreCase = true)
+                        val showOnlineDot = conv.peerOnline &&
+                            conv.allowOnline &&
+                            !privacySettings.onlineIndicators.equals("nobody", ignoreCase = true)
+                        val previewLine = if (isTyping) {
+                            stringResource(id = R.string.chat_status_typing)
+                        } else {
+                            conv.lastMessagePreview.ifBlank { "End-to-end encrypted chat" }
+                        }
+                        val hasUnread = conv.unreadCount > 0 || conv.manualUnread
+                        val isLastMine = conv.lastMessageSenderId == currentUserId && currentUserId.isNotBlank()
+                        val allowReadReceipts = conv.allowReadReceipts && privacySettings.readReceipts
+
+                        Box(modifier = Modifier.animateItem()) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = when {
+                                    isMarked -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    isSelected -> MaterialTheme.colorScheme.primaryContainer
+                                    else -> MaterialTheme.colorScheme.surface
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (markModeActive) onToggleMark(conv.id)
+                                            else onSelectConversation(conv.id)
+                                        },
+                                        onLongClick = { menuConversationId = conv.id }
+                                    )
+                                    .testTag("conversation_item_${conv.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (markModeActive) {
+                                        Checkbox(
+                                            checked = isMarked,
+                                            onCheckedChange = { onToggleMark(conv.id) }
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+
+                                    Box(modifier = Modifier.size(48.dp)) {
+                                        ChatAvatarCircle(
+                                            name = displayTitle,
+                                            avatarUrl = conv.peerAvatarUrl,
+                                            sizeDp = 48.dp,
+                                            fontSizeSp = 15f
+                                        )
+                                        if (showOnlineDot) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(13.dp)
+                                                    .align(Alignment.BottomEnd)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFF22C55E))
+                                                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = displayTitle,
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (conv.isPinned) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.PushPin,
+                                                        contentDescription = "Pinned",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                }
+                                                if (conv.isMuted) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.NotificationsOff,
+                                                        contentDescription = "Muted",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                }
+                                            }
+                                            val ts = if (conv.lastMessageAt > 0L) conv.lastMessageAt else conv.updatedAtMs
+                                            if (ts > 0L) {
+                                                Text(
+                                                    text = formatConversationTimestamp(ts),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(3.dp))
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                if (isLastMine && !isTyping) {
+                                                    MessageDeliveryIndicator(
+                                                        status = conv.lastMessageStatus,
+                                                        peerDisplayName = displayTitle,
+                                                        peerAvatarUrl = conv.peerAvatarUrl,
+                                                        allowReadReceipts = allowReadReceipts,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Text(
+                                                    text = previewLine,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (isTyping) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+
+                                            if (hasUnread) {
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(
+                                                            if (conv.isMuted) MaterialTheme.colorScheme.outline
+                                                            else MaterialTheme.colorScheme.primary
+                                                        )
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = if (conv.unreadCount > 0) conv.unreadCount.toString() else "1",
+                                                        color = Color.White,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = menuConversationId == conv.id,
+                                onDismissRequest = { menuConversationId = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                id = if (conv.isPinned) R.string.chat_home_unpin else R.string.chat_home_pin
+                                            )
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
+                                    onClick = {
+                                        menuConversationId = null
+                                        onMemberAction(conv.id, "pin", !conv.isPinned)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                id = if (conv.isMuted) R.string.chat_home_unmute else R.string.chat_home_mute
+                                            )
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.NotificationsOff, contentDescription = null) },
+                                    onClick = {
+                                        menuConversationId = null
+                                        onMemberAction(conv.id, "mute", !conv.isMuted)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                id = if (hasUnread) R.string.chat_home_mark_read else R.string.chat_home_mark_unread
+                                            )
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (hasUnread) Icons.Rounded.MarkChatRead else Icons.Rounded.MarkChatUnread,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        menuConversationId = null
+                                        onMemberAction(conv.id, "unread", !hasUnread)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(id = R.string.chat_home_change_theme)) },
+                                    leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                                    onClick = {
+                                        menuConversationId = null
+                                        if (conv.canChangeTheme) themePickerConversation = conv
+                                        else onShowToast("Theme change restricted by privacy settings")
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(id = R.string.chat_home_mark)) },
+                                    leadingIcon = { Icon(Icons.Rounded.CheckBox, contentDescription = null) },
+                                    onClick = {
+                                        menuConversationId = null
+                                        onToggleMark(conv.id)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(id = R.string.chat_home_archive)) },
+                                    leadingIcon = { Icon(Icons.Rounded.Archive, contentDescription = null) },
+                                    onClick = {
+                                        menuConversationId = null
+                                        onMemberAction(conv.id, "archive", true)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(id = R.string.chat_home_delete),
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    onClick = {
+                                        menuConversationId = null
+                                        onMemberAction(conv.id, "delete", true)
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1223,148 +1739,73 @@ private fun ConversationListPane(
             )
         }
     }
-}
 
-@Composable
-private fun ChatThreadPane(
-    conversation: ConversationModel,
-    currentUserId: String,
-    messages: List<MessageModel>,
-    showBackButton: Boolean,
-    onBack: () -> Unit,
-    onSendMessage: (String) -> Unit,
-    onDeleteMessage: (String) -> Unit
-) {
-    var draft by remember { mutableStateOf("") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .swipeBackEdge(enabled = showBackButton) { onBack() }
-            .imePadding()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+    themePickerConversation?.let { targetConv ->
+        ModalBottomSheet(
+            onDismissRequest = { themePickerConversation = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
-            if (showBackButton) {
-                IconButton(
-                    onClick = onBack,
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = stringResource(id = R.string.chat_home_change_theme),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(5),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
-                        .size(48.dp)
-                        .testTag("chat_back_button")
+                        .fillMaxWidth()
+                        .height(180.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_back),
-                        contentDescription = "Back",
-                        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onBackground),
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            Text(
-                text = conversation.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(messages, key = { it.id }) { msg ->
-                val isMine = msg.senderId == currentUserId
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isMine) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.widthIn(max = 320.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            Text(
-                                text = msg.body,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (isMine) Color.White
-                                else MaterialTheme.colorScheme.onSurface
-                            )
-                            if (isMine) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = if (msg.isPendingSync) stringResource(id = R.string.chat_queued)
-                                        else stringResource(id = R.string.chat_sent),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.8f)
-                                    )
-                                    Text(
-                                        text = "Delete",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.8f),
-                                        modifier = Modifier.clickable { onDeleteMessage(msg.id) }
-                                    )
+                    itemsIndexed(TelefamChatThemes.all, key = { _, item -> item.id }) { _, spec ->
+                        val palette = spec.palette(isDarkTheme)
+                        val selected = targetConv.themeId == spec.id
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) palette.selectionBorder else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    onUpdateTheme(targetConv.id, spec.id, targetConv.bubbleColorHex)
+                                    themePickerConversation = null
                                 }
+                                .padding(6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(palette.outgoingStart, palette.outgoingEnd))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(spec.emoji, fontSize = 16.sp)
                             }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(spec.name, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-            }
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = { Text(stringResource(id = R.string.chat_message_hint)) },
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("message_input")
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            IconButton(
-                onClick = {
-                    val toSend = draft
-                    draft = ""
-                    onSendMessage(toSend)
-                },
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-                    .testTag("send_message_button")
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_send),
-                    contentDescription = stringResource(id = R.string.chat_send_cd),
-                    modifier = Modifier.size(20.dp)
-                )
+                Spacer(modifier = Modifier.height(14.dp))
             }
         }
     }
 }
+
+private fun formatConversationTimestamp(ms: Long): String {
+    if (ms <= 0L) return ""
+    val now = System.currentTimeMillis()
+    val pattern = if (now - ms < 86_400_000L) "HH:mm" else "MMM d"
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
+}
+

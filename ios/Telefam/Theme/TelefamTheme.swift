@@ -944,5 +944,76 @@ struct TrashVectorIcon: Shape {
     }
 }
 
+struct CrownVectorIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24.0
+        let sy = rect.height / 24.0
+        var p = Path()
+        p.move(to: CGPoint(x: 5 * sx, y: 16 * sy))
+        p.addLine(to: CGPoint(x: 3 * sx, y: 5 * sy))
+        p.addLine(to: CGPoint(x: 8.5 * sx, y: 10 * sy))
+        p.addLine(to: CGPoint(x: 12 * sx, y: 4 * sy))
+        p.addLine(to: CGPoint(x: 15.5 * sx, y: 10 * sy))
+        p.addLine(to: CGPoint(x: 21 * sx, y: 5 * sy))
+        p.addLine(to: CGPoint(x: 19 * sx, y: 16 * sy))
+        p.closeSubpath()
+        p.addRect(CGRect(x: 5 * sx, y: 18 * sy, width: 14 * sx, height: 2 * sy))
+        return p
+    }
+}
+
+struct MessageDotsVectorIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24.0
+        let sy = rect.height / 24.0
+        var p = Path()
+        // Rounded speech bubble
+        p.addRoundedRect(in: CGRect(x: 2.5 * sx, y: 3.5 * sy, width: 19 * sx, height: 15 * sy), cornerSize: CGSize(width: 7.5 * sx, height: 7.5 * sy))
+        p.move(to: CGPoint(x: 5.5 * sx, y: 16.5 * sy))
+        p.addLine(to: CGPoint(x: 4.5 * sx, y: 21 * sy))
+        p.addLine(to: CGPoint(x: 9.5 * sx, y: 18.2 * sy))
+        return p
+    }
+}
+
+struct CopyDocumentVectorIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24.0
+        let sy = rect.height / 24.0
+        var p = Path()
+        p.addRoundedRect(in: CGRect(x: 8 * sx, y: 8 * sy, width: 12 * sx, height: 13 * sy), cornerSize: CGSize(width: 2 * sx, height: 2 * sy))
+        p.move(to: CGPoint(x: 6 * sx, y: 16 * sy))
+        p.addLine(to: CGPoint(x: 5 * sx, y: 16 * sy))
+        p.addCurve(to: CGPoint(x: 4 * sx, y: 15 * sy), control1: CGPoint(x: 4.3 * sx, y: 16 * sy), control2: CGPoint(x: 4 * sx, y: 15.6 * sy))
+        p.addLine(to: CGPoint(x: 4 * sx, y: 5 * sy))
+        p.addCurve(to: CGPoint(x: 6 * sx, y: 3 * sy), control1: CGPoint(x: 4 * sx, y: 3.8 * sy), control2: CGPoint(x: 4.8 * sx, y: 3 * sy))
+        p.addLine(to: CGPoint(x: 15 * sx, y: 3 * sy))
+        p.addCurve(to: CGPoint(x: 16 * sx, y: 4 * sy), control1: CGPoint(x: 15.6 * sx, y: 3 * sy), control2: CGPoint(x: 16 * sx, y: 3.4 * sy))
+        p.addLine(to: CGPoint(x: 16 * sx, y: 6 * sy))
+        return p
+    }
+}
+
+struct MuteSpeakerVectorIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24.0
+        let sy = rect.height / 24.0
+        var p = Path()
+        p.move(to: CGPoint(x: 11 * sx, y: 5 * sy))
+        p.addLine(to: CGPoint(x: 6 * sx, y: 9 * sy))
+        p.addLine(to: CGPoint(x: 3 * sx, y: 9 * sy))
+        p.addLine(to: CGPoint(x: 3 * sx, y: 15 * sy))
+        p.addLine(to: CGPoint(x: 6 * sx, y: 15 * sy))
+        p.addLine(to: CGPoint(x: 11 * sx, y: 19 * sy))
+        p.closeSubpath()
+        p.move(to: CGPoint(x: 16 * sx, y: 9.5 * sy))
+        p.addLine(to: CGPoint(x: 21 * sx, y: 14.5 * sy))
+        p.move(to: CGPoint(x: 21 * sx, y: 9.5 * sy))
+        p.addLine(to: CGPoint(x: 16 * sx, y: 14.5 * sy))
+        return p
+    }
+}
+
+
 
 

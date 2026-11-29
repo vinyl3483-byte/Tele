@@ -244,7 +244,9 @@ struct FeedView: View {
                                     onMore: { optionsVideo = video },
                                     onHashtagTap: { tag in viewModel.openHashtagDiscovery(tag: tag, quality: networkQuality) },
                                     onAudioTap: { viewModel.openAudioDiscovery(audioId: video.audio.audio_id, quality: networkQuality) },
-                                    onToggleMute: { viewModel.feedPlayback.toggleMute() }
+                                    onToggleMute: { viewModel.feedPlayback.toggleMute() },
+                                    creatorDisplayLabel: viewModel.viewerNicknames[video.creator_id],
+                                    onOpenCreatorProfile: { viewModel.openUserProfile(userId: video.creator_id, quality: networkQuality) }
                                 )
                                 .containerRelativeFrame(.vertical)
                                 .frame(width: geo.size.width, height: geo.size.height)
@@ -483,6 +485,8 @@ struct FeedVideoPageItemIOS: View {
     let onHashtagTap: (String) -> Void
     let onAudioTap: () -> Void
     let onToggleMute: () -> Void
+    var creatorDisplayLabel: String? = nil
+    var onOpenCreatorProfile: () -> Void = {}
 
     @State private var captionExpanded = false
     @Environment(\.openURL) private var openURL
@@ -561,15 +565,18 @@ struct FeedVideoPageItemIOS: View {
     private var rightInteractionRail: some View {
         VStack(spacing: 16) {
             ZStack(alignment: .bottom) {
-                Circle()
-                    .fill(Color(red: 36/255, green: 38/255, blue: 44/255))
-                    .frame(width: 48, height: 48)
-                    .overlay(
-                        Text(String((video.creator_username.isEmpty ? video.creator_name : video.creator_username).prefix(2)).uppercased())
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(.white)
-                    )
-                    .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                Button(action: onOpenCreatorProfile) {
+                    Circle()
+                        .fill(Color(red: 36/255, green: 38/255, blue: 44/255))
+                        .frame(width: 48, height: 48)
+                        .overlay(
+                            Text(String((video.creator_username.isEmpty ? video.creator_name : video.creator_username).prefix(2)).uppercased())
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(.white)
+                        )
+                        .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                }
+                .buttonStyle(.plain)
 
                 if !video.is_owner && !video.is_following_creator {
                     Button(action: onFollowCreator) {
@@ -670,9 +677,16 @@ struct FeedVideoPageItemIOS: View {
                 .clipShape(Capsule())
             }
 
-            Text(video.creator_username.isEmpty ? video.creator_name : video.creator_username)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundColor(.white)
+            Button(action: onOpenCreatorProfile) {
+                let fallbackLabel = video.creator_username.isEmpty ? video.creator_name : video.creator_username
+                let shownLabel = (creatorDisplayLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                    ? creatorDisplayLabel!
+                    : fallbackLabel
+                Text(shownLabel)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.white)
+            }
+            .buttonStyle(.plain)
 
             if !video.description.isEmpty || !video.hashtags.isEmpty {
                 captionBlock

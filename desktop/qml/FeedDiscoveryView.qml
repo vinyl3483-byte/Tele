@@ -223,20 +223,33 @@ Item {
                 model: telefam.feedSearchResults.creators || []
                 delegate: Rectangle {
                     width: ListView.view.width; height: 64; color: "transparent"
+                    readonly property string cShownName: telefam.displayNameForUser(modelData.user_id || "", modelData.full_name || modelData.username || "")
                     RowLayout {
                         anchors.fill: parent; spacing: 12
-                        Rectangle {
-                            width: 44; height: 44; radius: 22; color: "#24262C"
-                            Text {
-                                anchors.centerIn: parent
-                                readonly property string dn: modelData.full_name || modelData.username || "U"
-                                text: dn.slice(0, 2).toUpperCase(); color: "#FFFFFF"; font.bold: true
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            RowLayout {
+                                anchors.fill: parent; spacing: 12
+                                Rectangle {
+                                    width: 44; height: 44; radius: 22; color: "#24262C"
+                                    Text {
+                                        anchors.centerIn: parent
+                                        readonly property string dn: cShownName.length > 0 ? cShownName : "U"
+                                        text: dn.slice(0, 2).toUpperCase(); color: "#FFFFFF"; font.bold: true
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 2
+                                    Text { text: cShownName; color: "#FFFFFF"; font.bold: true; font.pixelSize: 15; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { text: "@" + (modelData.username || ""); color: "#99FFFFFF"; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                                }
                             }
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true; spacing: 2
-                            Text { text: modelData.full_name || modelData.username || ""; color: "#FFFFFF"; font.bold: true; font.pixelSize: 15 }
-                            Text { text: "@" + (modelData.username || ""); color: "#99FFFFFF"; font.pixelSize: 12 }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: telefam.openUserProfile(modelData.user_id || "")
+                            }
                         }
                         Button {
                             Layout.preferredHeight: 34; Layout.preferredWidth: 96

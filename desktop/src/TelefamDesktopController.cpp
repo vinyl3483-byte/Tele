@@ -149,8 +149,14 @@ TelefamDesktopController::TelefamDesktopController(QObject* parent)
 
     initFeedSubsystem();
     initOwnerProfileSubsystem();
+    initOtherProfileSubsystem();
+    initPrivacySubsystem();
+    initChatSubsystem();
     restoreSession();
+    restoreSignalStateFromVault();
     restoreOwnerProfileCache();
+    restoreOtherProfileCache();
+    restorePrivacyCache();
 }
 
 TelefamDesktopController::~TelefamDesktopController() {
@@ -196,18 +202,6 @@ void TelefamDesktopController::setHomeSearchQuery(const QString& query) {
         emit conversationsChanged();
         emit feedChanged();
     }
-}
-
-QVariantList TelefamDesktopController::filteredConversations() const {
-    const QString q = homeSearchQuery_.trimmed().toLower();
-    if (q.isEmpty()) return conversations_;
-    QVariantList out;
-    for (const auto& item : conversations_) {
-        if (item.toMap().value("title").toString().toLower().contains(q)) {
-            out.append(item);
-        }
-    }
-    return out;
 }
 
 QVariantList TelefamDesktopController::feedPosts() const {
@@ -418,9 +412,12 @@ void TelefamDesktopController::rebuildFilteredContacts() {
         else if (contactFilter_ == QStringLiteral("following")) matchFilter = isFollowing;
         else if (contactFilter_ == QStringLiteral("friends")) matchFilter = isFollowing && followsMe;
 
+        const QString uid = m.value("user_id").toString();
+        const QString nick = viewerNicknames_.value(uid).toString().toLower();
         const bool matchQuery = q.isEmpty() ||
             m.value("full_name").toString().toLower().contains(q) ||
-            m.value("username").toString().toLower().contains(q);
+            m.value("username").toString().toLower().contains(q) ||
+            (!nick.isEmpty() && nick.contains(q));
 
         if (matchFilter && matchQuery) {
             filteredContacts_.append(m);
@@ -734,56 +731,25 @@ void TelefamDesktopController::submitProfileSetup(
     });
 }
 
-void TelefamDesktopController::selectConversation(const QString& id) {
-    if (selectedConversationId_ != id) {
-        selectedConversationId_ = id;
-        emit selectedConversationChanged();
-        syncNow();
-    }
-}
-
 void TelefamDesktopController::createConversation(const QString& title) {
     const QString trimmed = title.trimmed();
     if (trimmed.isEmpty()) return;
     postJson(QStringLiteral("/v1/conversations"), QJsonObject{{"title", trimmed}}, true, [this](int status, const QByteArray& raw) {
         if (status >= 200 && status < 300) {
             const auto obj = QJsonDocument::fromJson(raw).object();
-            selectedConversationId_ = obj.value("id").toString();
-            emit selectedConversationChanged();
+            selectConversation(obj.value("id").toString());
             syncNow();
         }
     });
 }
 
-void TelefamDesktopController::sendMessageOfflineFirst(const QString& body) {
-    const QString trimmed = body.trimmed();
-    if (trimmed.isEmpty() || selectedConversationId_.isEmpty()) return;
-
-    const QString mutId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-    QVariantMap optimistic{
-        {"id", mutId},
-        {"conversation_id", selectedConversationId_},
-        {"sender_id", userId_},
-        {"body", trimmed},
-        {"created_at", nowMs},
-        {"pending", true}
-    };
-    messages_.append(optimistic);
-    emit messagesChanged();
-
-    const QByteArray payload = QJsonDocument(QJsonObject{
-        {"conversation_id", selectedConversationId_},
-        {"body", trimmed}
-    }).toJson(QJsonDocument::Compact);
-
-    telefam_outbox_enqueue(engine_, mutId.toUtf8().constData(), "send_message", payload.constData(), nowMs);
-    emit outboxChanged();
-    syncNow();
-}
-
 void TelefamDesktopController::syncNow() {
     if (accessToken_.isEmpty() || !profileCompleted_ || isOffline_) return;
+    if (!e2eeBundleUploaded_) {
+        uploadLocalE2EEBundle();
+    }
+    connectRealtimeWebSocket();
+
     if (pendingSyncCount() > 0) {
         char buf[65536]{};
         if (telefam_outbox_peek_batch(engine_, 16, buf, sizeof(buf)) == TELEFAM_OK) {
@@ -804,7 +770,14 @@ void TelefamDesktopController::syncNow() {
         if (status >= 200 && status < 300) {
             const auto arr = QJsonDocument::fromJson(raw).object().value("conversations").toArray();
             QVariantList list;
-            for (const auto& v : arr) list.append(v.toObject().toVariantMap());
+            for (const auto& v : arr) {
+                auto cm = v.toObject().toVariantMap();
+                if (!cm.value("peer_identity_pub").toString().isEmpty() && !cm.value("last_message_ciphertext").toString().isEmpty()) {
+                    const QString preview = cm.value("last_message_preview").toString();
+                    if (preview.isEmpty()) cm.insert("last_message_preview", QStringLiteral("Encrypted message"));
+                }
+                list.append(cm);
+            }
             conversations_ = list;
             const QByteArray cBytes = QJsonDocument(arr).toJson(QJsonDocument::Compact);
             telefam_vault_put(engine_, "conversations_json",
@@ -815,24 +788,13 @@ void TelefamDesktopController::syncNow() {
     });
 
     if (!selectedConversationId_.isEmpty()) {
-        getJson(QStringLiteral("/v1/conversations/") + selectedConversationId_ + QStringLiteral("/messages"),
-                [this](int status, const QByteArray& raw) {
-            if (status >= 200 && status < 300) {
-                const auto arr = QJsonDocument::fromJson(raw).object().value("messages").toArray();
-                QVariantList list;
-                for (const auto& v : arr) {
-                    auto m = v.toObject().toVariantMap();
-                    m.insert("pending", false);
-                    list.append(m);
-                }
-                messages_ = list;
-                emit messagesChanged();
-            }
-        });
+        selectConversation(selectedConversationId_);
     }
 
     refreshContacts(true);
     refreshMyProfile();
+    refreshPrivacySettings();
+    refreshViewerNicknames();
     refreshFeedPosts();
     refreshNotifications();
     flushQueuedPosts();
@@ -956,6 +918,8 @@ void TelefamDesktopController::signOut() {
         connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
     }
     stopAudioPreview();
+    disconnectRealtimeWebSocket();
+    cancelVoiceRecording();
     telefam_vault_delete(engine_, "session_json");
     telefam_vault_delete(engine_, "conversations_json");
     telefam_vault_delete(engine_, "contacts_cache_json");
@@ -963,8 +927,20 @@ void TelefamDesktopController::signOut() {
     telefam_vault_delete(engine_, "my_profile_json");
     telefam_vault_delete(engine_, "feed_cache_json");
     telefam_vault_delete(engine_, "notifications_json");
+    telefam_vault_delete(engine_, "signal_state_json");
+    telefam_vault_delete(engine_, "stickers_cache_sticker");
+    telefam_vault_delete(engine_, "stickers_cache_gif");
+    telefam_vault_delete(engine_, "stickers_cache_clip");
+    e2eeBundleUploaded_ = false;
+    typingPeersMs_.clear();
+    selectedConversationIds_.clear();
+    stickerItems_.clear();
+    mediaFilterItems_.clear();
+    screenshotFlaggedNotice_.clear();
     clearEncryptedVideoFeedCaches();
     clearOwnerProfileCache();
+    clearOtherProfileCache();
+    clearPrivacyCache();
     accessToken_.clear();
     refreshToken_.clear();
     userId_.clear();

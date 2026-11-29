@@ -283,10 +283,54 @@ data class NotificationsResponse(
 )
 
 @JsonClass(generateAdapter = true)
+data class E2EEHeaderDto(
+    @Json(name = "e2ee_version") val e2eeVersion: Int = 3,
+    @Json(name = "sender_identity_pub") val senderIdentityPub: String = "",
+    @Json(name = "ratchet_pub") val ratchetPub: String = "",
+    val counter: Int = 0,
+    @Json(name = "prev_counter") val prevCounter: Int = 0,
+    val nonce: String = "",
+    @Json(name = "ephemeral_pub") val ephemeralPub: String? = null,
+    @Json(name = "prekey_id") val prekeyId: Int? = null,
+    @Json(name = "self_nonce") val selfNonce: String? = null,
+    @Json(name = "self_ciphertext") val selfCiphertext: String? = null
+)
+
+@JsonClass(generateAdapter = true)
 data class ConversationDto(
     val id: String,
     val title: String,
-    @Json(name = "updated_at") val updatedAt: Long
+    @Json(name = "updated_at") val updatedAt: Long,
+    val kind: String? = null,
+    @Json(name = "peer_user_id") val peerUserId: String? = null,
+    @Json(name = "peer_full_name") val peerFullName: String? = null,
+    @Json(name = "peer_username") val peerUsername: String? = null,
+    @Json(name = "peer_avatar_url") val peerAvatarUrl: String? = null,
+    @Json(name = "peer_identity_pub") val peerIdentityPub: String? = null,
+    @Json(name = "peer_online") val peerOnline: Boolean? = null,
+    @Json(name = "peer_last_seen_ms") val peerLastSeenMs: Long? = null,
+    @Json(name = "is_pinned") val isPinned: Boolean? = null,
+    @Json(name = "is_muted") val isMuted: Boolean? = null,
+    @Json(name = "is_archived") val isArchived: Boolean? = null,
+    @Json(name = "is_deleted") val isDeleted: Boolean? = null,
+    @Json(name = "manual_unread") val manualUnread: Boolean? = null,
+    @Json(name = "unread_count") val unreadCount: Int? = null,
+    @Json(name = "theme_id") val themeId: String? = null,
+    @Json(name = "bubble_color_hex") val bubbleColorHex: String? = null,
+    @Json(name = "last_message_preview") val lastMessagePreview: String? = null,
+    @Json(name = "last_message_status") val lastMessageStatus: String? = null,
+    @Json(name = "last_message_sender_id") val lastMessageSenderId: String? = null,
+    @Json(name = "last_message_at") val lastMessageAt: Long? = null,
+    @Json(name = "is_blocked") val isBlocked: Boolean? = null,
+    @Json(name = "allow_screenshot") val allowScreenshot: Boolean? = null,
+    @Json(name = "allow_online") val allowOnline: Boolean? = null,
+    @Json(name = "allow_typing_indicators") val allowTypingIndicators: Boolean? = null,
+    @Json(name = "allow_read_receipts") val allowReadReceipts: Boolean? = null,
+    @Json(name = "allow_forward") val allowForward: Boolean? = null,
+    @Json(name = "allow_copy") val allowCopy: Boolean? = null,
+    @Json(name = "can_change_theme") val canChangeTheme: Boolean? = null,
+    @Json(name = "pinned_message_id") val pinnedMessageId: String? = null,
+    @Json(name = "pinned_message_preview") val pinnedMessagePreview: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -298,18 +342,226 @@ data class ConversationsListDto(
 data class CreateConversationRequest(val title: String)
 
 @JsonClass(generateAdapter = true)
+data class OpenDirectConversationRequest(@Json(name = "target_user_id") val targetUserId: String)
+
+@JsonClass(generateAdapter = true)
+data class MessageReactionDto(
+    @Json(name = "user_id") val userId: String,
+    val emoji: String
+)
+
+@JsonClass(generateAdapter = true)
 data class MessageDto(
     val id: String,
     @Json(name = "conversation_id") val conversationId: String,
     @Json(name = "sender_id") val senderId: String,
     @Json(name = "client_mutation_id") val clientMutationId: String,
-    val body: String,
-    @Json(name = "created_at") val createdAt: Long
+    val body: String = "",
+    @Json(name = "created_at") val createdAt: Long = 0L,
+    @Json(name = "created_at_ms") val createdAtMs: Long? = null,
+    val kind: String? = null,
+    @Json(name = "e2ee_version") val e2eeVersion: Int? = null,
+    val ciphertext: String? = null,
+    @Json(name = "e2ee_header") val e2eeHeader: E2EEHeaderDto? = null,
+    @Json(name = "delivery_status") val deliveryStatus: String? = null,
+    @Json(name = "is_view_once") val isViewOnce: Boolean? = null,
+    @Json(name = "view_once_timer_sec") val viewOnceTimerSec: Int? = null,
+    @Json(name = "is_consumed") val isConsumed: Boolean? = null,
+    @Json(name = "duration_ms") val durationMs: Int? = null,
+    @Json(name = "sticker_id") val stickerId: String? = null,
+    @Json(name = "sticker_title") val stickerTitle: String? = null,
+    @Json(name = "sticker_emoji") val stickerEmoji: String? = null,
+    @Json(name = "anim_preset") val animPreset: String? = null,
+    @Json(name = "primary_color") val primaryColor: String? = null,
+    @Json(name = "secondary_color") val secondaryColor: String? = null,
+    @Json(name = "accent_color") val accentColor: String? = null,
+    @Json(name = "preview_text") val previewText: String? = null,
+    @Json(name = "reply_to_message_id") val replyToMessageId: String? = null,
+    @Json(name = "reply_to_sender_name") val replyToSenderName: String? = null,
+    @Json(name = "reply_to_preview") val replyToPreview: String? = null,
+    @Json(name = "is_forwarded") val isForwarded: Boolean? = null,
+    @Json(name = "is_edited") val isEdited: Boolean? = null,
+    @Json(name = "edited_at") val editedAt: Long? = null,
+    val reactions: List<MessageReactionDto> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class MessageEnvelopeDto(
+    val message: MessageDto
 )
 
 @JsonClass(generateAdapter = true)
 data class MessagesListDto(
-    val messages: List<MessageDto> = emptyList()
+    val messages: List<MessageDto> = emptyList(),
+    @Json(name = "has_more") val hasMore: Boolean? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class OneTimePreKeyUploadDto(
+    @Json(name = "key_id") val keyId: Int,
+    @Json(name = "public_key") val publicKey: String
+)
+
+@JsonClass(generateAdapter = true)
+data class E2EEBundleUploadDto(
+    @Json(name = "identity_key") val identityKey: String,
+    @Json(name = "signed_prekey_id") val signedPrekeyId: Int,
+    @Json(name = "signed_prekey") val signedPrekey: String,
+    @Json(name = "signed_prekey_sig") val signedPrekeySig: String,
+    @Json(name = "registration_id") val registrationId: Int,
+    @Json(name = "one_time_prekeys") val oneTimePrekeys: List<OneTimePreKeyUploadDto>
+)
+
+@JsonClass(generateAdapter = true)
+data class E2EEBundleClaimedDto(
+    @Json(name = "user_id") val userId: String,
+    @Json(name = "identity_key") val identityKey: String,
+    @Json(name = "signed_prekey_id") val signedPrekeyId: Int,
+    @Json(name = "signed_prekey") val signedPrekey: String,
+    @Json(name = "signed_prekey_sig") val signedPrekeySig: String,
+    @Json(name = "registration_id") val registrationId: Int,
+    @Json(name = "one_time_prekey_id") val oneTimePrekeyId: Int? = null,
+    @Json(name = "one_time_prekey") val oneTimePrekey: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SendE2EEMessageRequest(
+    @Json(name = "client_mutation_id") val clientMutationId: String,
+    val kind: String = "text",
+    @Json(name = "e2ee_version") val e2eeVersion: Int = 3,
+    val ciphertext: String,
+    @Json(name = "e2ee_header") val e2eeHeader: E2EEHeaderDto,
+    @Json(name = "compressed_encoding") val compressedEncoding: String = "tfq9",
+    @Json(name = "preview_hint") val previewHint: String? = null,
+    @Json(name = "reply_to_message_id") val replyToMessageId: String? = null,
+    @Json(name = "reply_to_sender_name") val replyToSenderName: String? = null,
+    @Json(name = "reply_to_preview") val replyToPreview: String? = null,
+    @Json(name = "is_forwarded") val isForwarded: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
+data class ToggleReactionRequest(
+    val emoji: String
+)
+
+@JsonClass(generateAdapter = true)
+data class ReactionUpdateResponse(
+    @Json(name = "message_id") val messageId: String,
+    @Json(name = "conversation_id") val conversationId: String,
+    val reactions: List<MessageReactionDto> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class EditMessageRequest(
+    val body: String,
+    val ciphertext: String = "",
+    @Json(name = "is_e2ee") val isE2EE: Boolean = true,
+    @Json(name = "e2ee_version") val e2eeVersion: Int = 3,
+    @Json(name = "e2ee_header") val e2eeHeader: E2EEHeaderDto? = null,
+    @Json(name = "preview_hint") val previewHint: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class DeleteMessageResponse(
+    val deleted: Boolean = true,
+    val scope: String = "me",
+    @Json(name = "conversation_id") val conversationId: String = "",
+    @Json(name = "message_id") val messageId: String = "",
+    @Json(name = "last_message_id") val lastMessageId: String = "",
+    @Json(name = "last_message_preview") val lastMessagePreview: String = "",
+    @Json(name = "last_message_sender_id") val lastMessageSenderId: String = "",
+    @Json(name = "last_message_status") val lastMessageStatus: String = "",
+    @Json(name = "last_message_at") val lastMessageAt: Long = 0L
+)
+
+@JsonClass(generateAdapter = true)
+data class PinMessageRequest(
+    @Json(name = "message_id") val messageId: String
+)
+
+@JsonClass(generateAdapter = true)
+data class PinMessageResponse(
+    @Json(name = "conversation_id") val conversationId: String,
+    @Json(name = "pinned_message_id") val pinnedMessageId: String = "",
+    @Json(name = "pinned_message_preview") val pinnedMessagePreview: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class ForwardTargetRequest(
+    @Json(name = "target_conversation_id") val targetConversationId: String,
+    @Json(name = "client_mutation_id") val clientMutationId: String,
+    val body: String,
+    val ciphertext: String = "",
+    val kind: String = "text",
+    @Json(name = "is_e2ee") val isE2EE: Boolean = true,
+    @Json(name = "e2ee_version") val e2eeVersion: Int = 3,
+    @Json(name = "e2ee_header") val e2eeHeader: E2EEHeaderDto? = null,
+    @Json(name = "preview_hint") val previewHint: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class ForwardMessagesRequest(
+    val targets: List<ForwardTargetRequest>
+)
+
+@JsonClass(generateAdapter = true)
+data class SendVoiceNoteRequest(
+    @Json(name = "client_mutation_id") val clientMutationId: String,
+    @Json(name = "audio_base64") val audioBase64: String,
+    @Json(name = "duration_ms") val durationMs: Int,
+    @Json(name = "is_view_once") val isViewOnce: Boolean,
+    @Json(name = "view_once_timer_sec") val viewOnceTimerSec: Int,
+    @Json(name = "e2ee_version") val e2eeVersion: Int = 3,
+    val ciphertext: String,
+    @Json(name = "e2ee_header") val e2eeHeader: E2EEHeaderDto
+)
+
+@JsonClass(generateAdapter = true)
+data class VoiceDownloadDto(
+    @Json(name = "message_id") val messageId: String,
+    @Json(name = "audio_base64") val audioBase64: String,
+    @Json(name = "duration_ms") val durationMs: Int = 0,
+    @Json(name = "is_view_once") val isViewOnce: Boolean = false,
+    @Json(name = "view_once_timer_sec") val viewOnceTimerSec: Int = 0
+)
+
+@JsonClass(generateAdapter = true)
+data class StickerItemDto(
+    val id: String,
+    @Json(name = "pack_id") val packId: String? = null,
+    val kind: String = "sticker",
+    val title: String = "",
+    val subtitle: String = "",
+    val emoji: String = "",
+    @Json(name = "anim_preset") val animPreset: String = "bounce",
+    @Json(name = "primary_color") val primaryColor: String = "#3B82F6",
+    @Json(name = "secondary_color") val secondaryColor: String = "#9333EA",
+    @Json(name = "accent_color") val accentColor: String = "#22C55E"
+)
+
+@JsonClass(generateAdapter = true)
+data class StickersPageDto(
+    val stickers: List<StickerItemDto> = emptyList(),
+    @Json(name = "next_cursor") val nextCursor: String = "",
+    @Json(name = "has_more") val hasMore: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
+data class BulkConversationActionRequest(
+    @Json(name = "conversation_ids") val conversationIds: List<String>,
+    val action: String
+)
+
+@JsonClass(generateAdapter = true)
+data class UpdateConversationThemeRequest(
+    @Json(name = "theme_id") val themeId: String,
+    @Json(name = "bubble_color_hex") val bubbleColorHex: String
+)
+
+@JsonClass(generateAdapter = true)
+data class PushTokenRequest(
+    val platform: String = "android",
+    @Json(name = "fcm_token") val fcmToken: String
 )
 
 @JsonClass(generateAdapter = true)
@@ -620,6 +872,46 @@ data class RecentSearchDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class PrivacyOptionChoiceDto(
+    val value: String = "",
+    val label: String = "",
+    val enabled: Boolean = true
+)
+
+@JsonClass(generateAdapter = true)
+data class PrivacySettingsDto(
+    @Json(name = "user_id") val userId: String = "",
+    @Json(name = "who_can_screenshot") val whoCanScreenshot: String = "anyone",
+    @Json(name = "online_indicators") val onlineIndicators: String = "anyone",
+    @Json(name = "typing_indicators") val typingIndicators: String = "anyone",
+    @Json(name = "read_receipts") val readReceipts: Boolean = true,
+    @Json(name = "forward_message") val forwardMessage: String = "anyone",
+    @Json(name = "copy_messages") val copyMessages: String = "everyone",
+    @Json(name = "save_media") val saveMedia: String = "anyone",
+    @Json(name = "message_request") val messageRequest: Boolean = true,
+    @Json(name = "call_permission") val callPermission: String = "everyone",
+    @Json(name = "change_theme_permission") val changeThemePermission: String = "default",
+    @Json(name = "selected_theme_id") val selectedThemeId: String = "classic_home",
+    @Json(name = "updated_at") val updatedAt: String = "",
+    @Json(name = "available_options") val availableOptions: Map<String, List<PrivacyOptionChoiceDto>> = emptyMap()
+)
+
+@JsonClass(generateAdapter = true)
+data class UpdatePrivacySettingsRequest(
+    @Json(name = "who_can_screenshot") val whoCanScreenshot: String? = null,
+    @Json(name = "online_indicators") val onlineIndicators: String? = null,
+    @Json(name = "typing_indicators") val typingIndicators: String? = null,
+    @Json(name = "read_receipts") val readReceipts: Boolean? = null,
+    @Json(name = "forward_message") val forwardMessage: String? = null,
+    @Json(name = "copy_messages") val copyMessages: String? = null,
+    @Json(name = "save_media") val saveMedia: String? = null,
+    @Json(name = "message_request") val messageRequest: Boolean? = null,
+    @Json(name = "call_permission") val callPermission: String? = null,
+    @Json(name = "change_theme_permission") val changeThemePermission: String? = null,
+    @Json(name = "selected_theme_id") val selectedThemeId: String? = null
+)
+
+@JsonClass(generateAdapter = true)
 data class FeedSearchResponseDto(
     val query: String = "",
     val videos: List<FeedVideoDto> = emptyList(),
@@ -767,12 +1059,141 @@ interface TelefamApiService {
         @Body request: CreateConversationRequest
     ): Response<ConversationDto>
 
+    @POST("/v1/conversations/direct")
+    suspend fun openDirectConversation(
+        @Header("Authorization") authHeader: String,
+        @Body request: OpenDirectConversationRequest
+    ): Response<ConversationDto>
+
     @GET("/v1/conversations/{id}/messages")
     suspend fun listMessages(
         @Header("Authorization") authHeader: String,
         @Path("id") conversationId: String,
-        @Query("since_ms") sinceMs: Long = 0L
+        @Query("since_ms") sinceMs: Long = 0L,
+        @Query("before_ms") beforeMs: Long? = null,
+        @Query("kind") kind: String? = null,
+        @Query("limit") limit: Int = 30
     ): Response<MessagesListDto>
+
+    @POST("/v1/conversations/{id}/messages")
+    suspend fun sendE2EEMessage(
+        @Header("Authorization") authHeader: String,
+        @Path("id") conversationId: String,
+        @Body request: SendE2EEMessageRequest
+    ): Response<MessageDto>
+
+    @POST("/v1/conversations/{id}/voice")
+    suspend fun sendVoiceNote(
+        @Header("Authorization") authHeader: String,
+        @Path("id") conversationId: String,
+        @Body request: SendVoiceNoteRequest
+    ): Response<MessageDto>
+
+    @GET("/v1/messages/{id}/voice")
+    suspend fun downloadVoiceNote(
+        @Header("Authorization") authHeader: String,
+        @Path("id") messageId: String
+    ): Response<VoiceDownloadDto>
+
+    @POST("/v1/messages/{id}/consume-view-once")
+    suspend fun consumeViewOnceVoice(
+        @Header("Authorization") authHeader: String,
+        @Path("id") messageId: String
+    ): Response<Unit>
+
+    @POST("/v1/conversations/{id}/ack")
+    suspend fun ackConversationSeen(
+        @Header("Authorization") authHeader: String,
+        @Path("id") conversationId: String
+    ): Response<Unit>
+
+    @retrofit2.http.PUT("/v1/messages/{id}/reaction")
+    suspend fun toggleMessageReaction(
+        @Header("Authorization") authHeader: String,
+        @Path("id") messageId: String,
+        @Body request: ToggleReactionRequest
+    ): Response<ReactionUpdateResponse>
+
+    @retrofit2.http.PATCH("/v1/messages/{id}")
+    suspend fun editMessage(
+        @Header("Authorization") authHeader: String,
+        @Path("id") messageId: String,
+        @Body request: EditMessageRequest
+    ): Response<MessageEnvelopeDto>
+
+    @retrofit2.http.DELETE("/v1/messages/{id}")
+    suspend fun deleteMessageScoped(
+        @Header("Authorization") authHeader: String,
+        @Path("id") messageId: String,
+        @Query("scope") scope: String
+    ): Response<DeleteMessageResponse>
+
+    @POST("/v1/conversations/{id}/pin")
+    suspend fun pinConversationMessage(
+        @Header("Authorization") authHeader: String,
+        @Path("id") conversationId: String,
+        @Body request: PinMessageRequest
+    ): Response<PinMessageResponse>
+
+    @POST("/v1/messages/{id}/forward")
+    suspend fun forwardMessage(
+        @Header("Authorization") authHeader: String,
+        @Path("id") messageId: String,
+        @Body request: ForwardMessagesRequest
+    ): Response<MessagesListDto>
+
+    @retrofit2.http.PATCH("/v1/conversations/{id}/member")
+    suspend fun updateConversationMember(
+        @Header("Authorization") authHeader: String,
+        @Path("id") conversationId: String,
+        @Body patch: Map<String, Boolean>
+    ): Response<Unit>
+
+    @POST("/v1/conversations/bulk-action")
+    suspend fun bulkConversationAction(
+        @Header("Authorization") authHeader: String,
+        @Body request: BulkConversationActionRequest
+    ): Response<Unit>
+
+    @retrofit2.http.PUT("/v1/conversations/{id}/theme")
+    suspend fun updateConversationTheme(
+        @Header("Authorization") authHeader: String,
+        @Path("id") conversationId: String,
+        @Body request: UpdateConversationThemeRequest
+    ): Response<Unit>
+
+    @POST("/v1/conversations/{id}/screenshot-attempt")
+    suspend fun reportScreenshotAttempt(
+        @Header("Authorization") authHeader: String,
+        @Path("id") conversationId: String
+    ): Response<Unit>
+
+    @retrofit2.http.PUT("/v1/e2ee/keys/bundle")
+    suspend fun uploadE2EEBundle(
+        @Header("Authorization") authHeader: String,
+        @Body bundle: E2EEBundleUploadDto
+    ): Response<Unit>
+
+    @POST("/v1/e2ee/keys/claim/{userId}")
+    suspend fun claimE2EEBundle(
+        @Header("Authorization") authHeader: String,
+        @Path("userId") peerUserId: String
+    ): Response<E2EEBundleClaimedDto>
+
+    @GET("/v1/stickers")
+    suspend fun listStickers(
+        @Header("Authorization") authHeader: String,
+        @Query("kind") kind: String = "sticker",
+        @Query("q") query: String = "",
+        @Query("cursor") cursor: String = "",
+        @Query("limit") limit: Int = 24
+    ): Response<StickersPageDto>
+
+    @POST("/v1/devices/push-token")
+    suspend fun registerPushToken(
+        @Header("Authorization") authHeader: String,
+        @Body request: PushTokenRequest
+    ): Response<Unit>
 
     @POST("/v1/sync/mutations")
     suspend fun syncMutations(
@@ -1058,6 +1479,17 @@ interface TelefamApiService {
         @Header("Authorization") authHeader: String,
         @Path("id") id: String
     ): Response<Unit>
+
+    @GET("/v1/privacy/settings")
+    suspend fun getPrivacySettings(
+        @Header("Authorization") authHeader: String
+    ): Response<PrivacySettingsDto>
+
+    @retrofit2.http.PUT("/v1/privacy/settings")
+    suspend fun updatePrivacySettings(
+        @Header("Authorization") authHeader: String,
+        @Body request: UpdatePrivacySettingsRequest
+    ): Response<PrivacySettingsDto>
 }
 
 class CountingBytesRequestBody(
@@ -1134,6 +1566,17 @@ object TelefamNetworkClient {
         val base = resolvedBaseUrl().trimEnd('/')
         val path = if (trimmed.startsWith("/")) trimmed else "/$trimmed"
         return base + path
+    }
+
+    fun webSocketUrl(accessToken: String): String {
+        val base = resolvedBaseUrl().trimEnd('/')
+        val wsBase = when {
+            base.startsWith("https://") -> "wss://" + base.removePrefix("https://")
+            base.startsWith("http://") -> "ws://" + base.removePrefix("http://")
+            else -> base
+        }
+        val encodedToken = java.net.URLEncoder.encode(accessToken, "UTF-8")
+        return "$wsBase/v1/ws?token=$encodedToken"
     }
 
     val mediaOkHttpClient: OkHttpClient by lazy {

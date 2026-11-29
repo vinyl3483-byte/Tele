@@ -15,7 +15,13 @@ Item {
 
     focus: true
     Keys.onEscapePressed: {
-        if (telefam.selectedConversationId.length > 0) {
+        if (telefam.themeSelectorOpen) {
+            telefam.closeThemeSelector()
+        } else if (telefam.privacySettingsOpen) {
+            telefam.closePrivacySettings()
+        } else if (telefam.otherProfileOpen) {
+            telefam.closeTopOtherProfile()
+        } else if (telefam.selectedConversationId.length > 0) {
             telefam.selectConversation("")
         } else if (telefam.activeTab !== 0) {
             telefam.selectTab(0)
@@ -191,6 +197,10 @@ Item {
                         MenuItem {
                             text: "Edit profile"
                             onTriggered: telefam.openEditProfile()
+                        }
+                        MenuItem {
+                            text: "Privacy Settings"
+                            onTriggered: telefam.openPrivacySettings()
                         }
                         MenuSeparator {}
                         MenuItem {
@@ -451,8 +461,8 @@ Item {
                         orientation: Qt.Horizontal
 
                         Rectangle {
-                            SplitView.preferredWidth: 300
-                            SplitView.minimumWidth: 240
+                            SplitView.preferredWidth: 330
+                            SplitView.minimumWidth: 260
                             color: bodyBg
 
                             ColumnLayout {
@@ -460,7 +470,38 @@ Item {
                                 anchors.margins: 12
                                 spacing: 10
 
+                                // Bulk Mark Action Bar (Delete / Archive)
+                                RowLayout {
+                                    visible: telefam.chatSelectionMode
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: telefam.selectedConversationIds.length + " selected"
+                                        color: inkCol
+                                        font.bold: true
+                                        font.pixelSize: 13
+                                    }
+                                    Button {
+                                        text: "Archive"
+                                        Layout.preferredHeight: 34
+                                        onClicked: telefam.performBulkConversationAction("archive")
+                                    }
+                                    Button {
+                                        text: "Delete"
+                                        Layout.preferredHeight: 34
+                                        onClicked: telefam.performBulkConversationAction("delete")
+                                    }
+                                    Button {
+                                        text: "✕"
+                                        Layout.preferredWidth: 34
+                                        Layout.preferredHeight: 34
+                                        onClicked: telefam.clearConversationSelection()
+                                    }
+                                }
+
                                 Button {
+                                    visible: !telefam.chatSelectionMode
                                     text: "+ Start chat"
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 42
@@ -476,91 +517,224 @@ Item {
                                 }
 
                                 ListView {
+                                    id: convListView
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     model: telefam.filteredConversations
                                     spacing: 6
-                                    delegate: ItemDelegate {
+                                    clip: true
+                                    delegate: Rectangle {
+                                        id: convItemCard
                                         width: ListView.view.width
-                                        highlighted: modelData.id === telefam.selectedConversationId
-                                        contentItem: Text {
-                                            text: modelData.title
-                                            color: inkCol
-                                            font.bold: true
+                                        height: 68
+                                        radius: 14
+                                        readonly property bool isCurrent: modelData.id === telefam.selectedConversationId
+                                        readonly property bool isMarked: telefam.selectedConversationIds.indexOf(modelData.id) >= 0
+                                        readonly property string peerId: modelData.peer_user_id || ""
+                                        readonly property string shownTitle: peerId.length > 0 ? telefam.displayNameForUser(peerId, modelData.title || "Chat") : (modelData.title || "Chat")
+                                        readonly property int unreadNum: Number(modelData.unread_count || 0)
+                                        readonly property bool myLastMsg: String(modelData.last_message_sender_id || "") === String(telefam.myProfile.user_id || telefam.myProfile.id || "")
+                                        readonly property string lastStatus: modelData.last_message_status || "sent"
+                                        readonly property string peerAv: telefam.resolveMediaUrl(modelData.peer_avatar_url || "")
+
+                                        color: isMarked ? (telefam.isDarkTheme ? "#2B181A" : "#FEE2E2") : (isCurrent ? (telefam.isDarkTheme ? "#212630" : "#F1F5F9") : "transparent")
+                                        border.width: isCurrent || isMarked ? 1 : 0
+                                        border.color: isMarked ? brandRed : borderCol
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            spacing: 10
+
+                                            Item {
+                                                Layout.preferredWidth: 46
+                                                Layout.preferredHeight: 46
+                                                Rectangle {
+                                                    anchors.fill: parent
+                                                    radius: 23
+                                                    color: "#3BA3EC"
+                                                    clip: true
+                                                    Image {
+                                                        visible: convItemCard.peerAv.length > 0
+                                                        anchors.fill: parent
+                                                        source: convItemCard.peerAv
+                                                        fillMode: Image.PreserveAspectCrop
+                                                    }
+                                                    Text {
+                                                        visible: convItemCard.peerAv.length === 0
+                                                        anchors.centerIn: parent
+                                                        text: convItemCard.shownTitle.slice(0, 2).toUpperCase()
+                                                        color: "#FFFFFF"
+                                                        font.bold: true
+                                                        font.pixelSize: 15
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    visible: modelData.peer_online === true && modelData.allow_online !== false
+                                                    width: 12; height: 12; radius: 6
+                                                    color: "#22C55E"
+                                                    border.width: 2
+                                                    border.color: bodyBg
+                                                    anchors.right: parent.right
+                                                    anchors.bottom: parent.bottom
+                                                }
+                                            }
+
+                                            Column {
+                                                Layout.fillWidth: true
+                                                spacing: 3
+                                                RowLayout {
+                                                    width: parent.width
+                                                    spacing: 4
+                                                    Text {
+                                                        visible: Boolean(modelData.is_pinned)
+                                                        text: "📌"
+                                                        font.pixelSize: 11
+                                                    }
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        text: convItemCard.shownTitle
+                                                        color: inkCol
+                                                        font.bold: true
+                                                        font.pixelSize: 14
+                                                        elide: Text.ElideRight
+                                                    }
+                                                    Text {
+                                                        visible: Boolean(modelData.is_muted)
+                                                        text: "🔇"
+                                                        font.pixelSize: 11
+                                                    }
+                                                }
+                                                RowLayout {
+                                                    width: parent.width
+                                                    spacing: 4
+                                                    // Status badge for outgoing last message
+                                                    Item {
+                                                        visible: convItemCard.myLastMsg
+                                                        Layout.preferredWidth: 16
+                                                        Layout.preferredHeight: 14
+                                                        Text {
+                                                            visible: convItemCard.lastStatus === "sending"
+                                                            anchors.centerIn: parent
+                                                            text: "🕒"
+                                                            font.pixelSize: 10
+                                                        }
+                                                        Text {
+                                                            visible: convItemCard.lastStatus === "sent"
+                                                            anchors.centerIn: parent
+                                                            text: "✓"
+                                                            color: subCol
+                                                            font.pixelSize: 11
+                                                            font.bold: true
+                                                        }
+                                                        Rectangle {
+                                                            visible: convItemCard.lastStatus === "delivered"
+                                                            anchors.centerIn: parent
+                                                            width: 13; height: 13; radius: 6.5
+                                                            color: "#EF4444"
+                                                            Text { anchors.centerIn: parent; text: "✓"; color: "#FFFFFF"; font.pixelSize: 8; font.bold: true }
+                                                        }
+                                                        Rectangle {
+                                                            visible: convItemCard.lastStatus === "seen"
+                                                            anchors.centerIn: parent
+                                                            width: 14; height: 14; radius: 7
+                                                            color: "#3BA3EC"
+                                                            clip: true
+                                                            Image { visible: convItemCard.peerAv.length > 0; anchors.fill: parent; source: convItemCard.peerAv; fillMode: Image.PreserveAspectCrop }
+                                                            Text { visible: convItemCard.peerAv.length === 0; anchors.centerIn: parent; text: convItemCard.shownTitle.slice(0, 1).toUpperCase(); color: "#FFFFFF"; font.pixelSize: 8; font.bold: true }
+                                                        }
+                                                    }
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        text: modelData.last_message_preview || "Encrypted chat"
+                                                        color: subCol
+                                                        font.pixelSize: 12
+                                                        elide: Text.ElideRight
+                                                    }
+                                                    Rectangle {
+                                                        visible: convItemCard.unreadNum > 0 || Boolean(modelData.manual_unread)
+                                                        Layout.preferredWidth: Math.max(20, unreadTxt.implicitWidth + 10)
+                                                        Layout.preferredHeight: 20
+                                                        radius: 10
+                                                        color: Boolean(modelData.is_muted) ? subCol : brandRed
+                                                        Text {
+                                                            id: unreadTxt
+                                                            anchors.centerIn: parent
+                                                            text: convItemCard.unreadNum > 0 ? String(convItemCard.unreadNum) : "•"
+                                                            color: "#FFFFFF"
+                                                            font.bold: true
+                                                            font.pixelSize: 11
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
-                                        onClicked: telefam.selectConversation(modelData.id)
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: function(mouse) {
+                                                if (mouse.button === Qt.RightButton) {
+                                                    convContextMenu.popup()
+                                                } else if (telefam.chatSelectionMode) {
+                                                    telefam.toggleConversationSelection(modelData.id)
+                                                } else {
+                                                    telefam.selectConversation(modelData.id)
+                                                }
+                                            }
+                                            onPressAndHold: convContextMenu.popup()
+                                        }
+
+                                        Menu {
+                                            id: convContextMenu
+                                            MenuItem {
+                                                text: Boolean(modelData.is_pinned) ? "Unpin" : "Pin"
+                                                onTriggered: telefam.performConversationMemberAction(modelData.id, "pin", !Boolean(modelData.is_pinned))
+                                            }
+                                            MenuItem {
+                                                text: Boolean(modelData.is_muted) ? "Unmute" : "Mute"
+                                                onTriggered: telefam.performConversationMemberAction(modelData.id, "mute", !Boolean(modelData.is_muted))
+                                            }
+                                            MenuItem {
+                                                text: (convItemCard.unreadNum > 0 || Boolean(modelData.manual_unread)) ? "Mark as read" : "Mark unread"
+                                                onTriggered: {
+                                                    if (convItemCard.unreadNum > 0 || Boolean(modelData.manual_unread)) {
+                                                        telefam.ackConversationSeen(modelData.id)
+                                                    } else {
+                                                        telefam.performConversationMemberAction(modelData.id, "unread", true)
+                                                    }
+                                                }
+                                            }
+                                            MenuItem {
+                                                text: "Change Theme"
+                                                onTriggered: {
+                                                    telefam.selectConversation(modelData.id)
+                                                    telefam.openThemeSelector()
+                                                }
+                                            }
+                                            MenuItem {
+                                                text: "Mark (Multi-select)"
+                                                onTriggered: telefam.toggleConversationSelection(modelData.id)
+                                            }
+                                            MenuSeparator {}
+                                            MenuItem {
+                                                text: "Archive"
+                                                onTriggered: telefam.performConversationMemberAction(modelData.id, "archive", true)
+                                            }
+                                            MenuItem {
+                                                text: "Delete"
+                                                onTriggered: telefam.performConversationMemberAction(modelData.id, "delete", true)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        Rectangle {
+                        ChatThreadView {
                             SplitView.fillWidth: true
-                            color: bodyBg
-
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 16
-                                spacing: 10
-
-                                ListView {
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    model: telefam.messages
-                                    spacing: 8
-                                    delegate: Rectangle {
-                                        width: Math.min(parent ? parent.width * 0.75 : 400, 460)
-                                        height: msgCol.implicitHeight + 16
-                                        radius: 14
-                                        color: cardBg
-                                        Column {
-                                            id: msgCol
-                                            anchors.fill: parent
-                                            anchors.margins: 10
-                                            Text { text: modelData.body; color: inkCol; wrapMode: Text.Wrap; width: parent.width }
-                                            Text {
-                                                text: modelData.pending ? "Queued" : "Sent"
-                                                font.pixelSize: 10
-                                                color: subCol
-                                            }
-                                        }
-                                    }
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    visible: telefam.selectedConversationId.length > 0
-                                    spacing: 10
-                                    TextField {
-                                        id: msgInput
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: 44
-                                        placeholderText: "Write a message"
-                                        color: inkCol
-                                        onAccepted: {
-                                            telefam.sendMessageOfflineFirst(text)
-                                            text = ""
-                                        }
-                                    }
-                                    Button {
-                                        text: "Send"
-                                        Layout.preferredWidth: 92
-                                        Layout.preferredHeight: 44
-                                        background: Rectangle { color: brandRed; radius: 10 }
-                                        contentItem: Text {
-                                            text: parent.text
-                                            color: "#FFFFFF"
-                                            font.bold: true
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                        }
-                                        onClicked: {
-                                            telefam.sendMessageOfflineFirst(msgInput.text)
-                                            msgInput.text = ""
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
 
@@ -775,5 +949,23 @@ Item {
         anchors.fill: parent
         visible: telefam.postComposerOpen
         z: 10
+    }
+
+    OtherProfileView {
+        anchors.fill: parent
+        visible: telefam.otherProfileOpen && !telefam.modalFeedOpen && telefam.activeHashtagTag.length === 0 && telefam.activeAudioId.length === 0 && !telefam.postComposerOpen
+        z: 11
+    }
+
+    PrivacySettingsView {
+        anchors.fill: parent
+        visible: telefam.privacySettingsOpen
+        z: 12
+    }
+
+    ThemeSelectorView {
+        anchors.fill: parent
+        visible: telefam.themeSelectorOpen
+        z: 13
     }
 }

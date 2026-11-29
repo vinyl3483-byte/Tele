@@ -357,24 +357,35 @@ struct FeedSearchView: View {
                 emptySearchMessage("No creators found")
             } else {
                 List(creators) { creator in
+                    let shownName = viewModel.displayName(
+                        forUserId: creator.user_id,
+                        fallback: creator.full_name.isEmpty ? creator.username : creator.full_name
+                    )
                     HStack(spacing: 12) {
-                        Circle()
-                            .fill(Color(red: 36/255, green: 38/255, blue: 44/255))
-                            .frame(width: 44, height: 44)
-                            .overlay(
-                                Text(String((creator.full_name.isEmpty ? creator.username : creator.full_name).prefix(2)).uppercased())
-                                    .font(.system(size: 14, weight: .bold))
+                        HStack(spacing: 12) {
+                            Circle()
+                                .fill(Color(red: 36/255, green: 38/255, blue: 44/255))
+                                .frame(width: 44, height: 44)
+                                .overlay(
+                                    Text(String(shownName.prefix(2)).uppercased())
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundColor(.white)
+                                )
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(shownName)
+                                    .font(.system(size: 15, weight: .semibold))
                                     .foregroundColor(.white)
-                            )
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(creator.full_name.isEmpty ? creator.username : creator.full_name)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(.white)
-                            Text("@\(creator.username)")
-                                .font(.system(size: 12))
-                                .foregroundColor(.white.opacity(0.6))
+                                Text("@\(creator.username)")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.white.opacity(0.6))
+                            }
+                            Spacer(minLength: 0)
                         }
-                        Spacer()
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            viewModel.openUserProfile(userId: creator.user_id, quality: networkQuality)
+                        }
+
                         Button {
                             Task {
                                 if let sess = viewModel.session, viewModel.core.allowFollowRateLimit(accountKey: sess.user_id) {
@@ -389,12 +400,13 @@ struct FeedSearchView: View {
                         } label: {
                             Text(creator.is_following ? "Following" : "Follow")
                                 .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(creator.is_following ? .white : .white)
+                                .foregroundColor(.white)
                                 .padding(.horizontal, 16)
                                 .frame(height: 34)
                                 .background(creator.is_following ? Color.white.opacity(0.14) : coral)
                                 .cornerRadius(17)
                         }
+                        .buttonStyle(.plain)
                     }
                     .listRowBackground(Color.black)
                 }
@@ -731,7 +743,11 @@ struct FeedModalPlayerView: View {
                                     viewModel.closeModalFeedPlayer()
                                     viewModel.openAudioDiscovery(audioId: video.audio.audio_id, quality: networkQuality)
                                 },
-                                onToggleMute: { viewModel.feedPlayback.toggleMute() }
+                                onToggleMute: { viewModel.feedPlayback.toggleMute() },
+                                creatorDisplayLabel: viewModel.viewerNicknames[video.creator_id],
+                                onOpenCreatorProfile: {
+                                    viewModel.openUserProfile(userId: video.creator_id, quality: networkQuality)
+                                }
                             )
                             .containerRelativeFrame(.vertical)
                             .frame(width: geo.size.width, height: geo.size.height)

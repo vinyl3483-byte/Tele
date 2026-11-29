@@ -341,7 +341,7 @@ extension TelefamViewModel {
             let items = ownerItemsByCategory[ownerActiveCategory] ?? []
             let videos = items.compactMap { $0.video }
             let idx = videos.firstIndex(where: { $0.video_id == item.video?.video_id }) ?? 0
-            openModalFeedPlayer(title: ownerActiveCategory.title, videos: videos, index: idx, quality: quality)
+            openModalFeedPlayer(videos: videos, initialIndex: idx, title: ownerActiveCategory.title)
             return
         }
         activeOwnerViewerItem = item
