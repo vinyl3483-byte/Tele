@@ -921,8 +921,9 @@ class TelefamRepository(
         val session = loadEncryptedSession() ?: return
         val authHeader = "Bearer ${session.accessToken}"
         val batchSize = bridge.adaptiveBatchSize(quality).coerceAtLeast(1)
+        flushPendingE2EEMessagesInternal(batchSize)
 
-        val pending = dao.peekOutbox(batchSize)
+        val pending = dao.peekOutboxExcludingAction("send_e2ee_message", batchSize)
         if (pending.isNotEmpty()) {
             val wireItems = pending.mapNotNull { entry ->
                 runCatching {
@@ -1969,9 +1970,10 @@ class TelefamRepository(
         kind: String = "text",
         sticker: StickerItemDto? = null,
         replyTo: MessageModel? = null,
-        replyToSenderName: String = ""
+        replyToSenderName: String = "",
+        queueWhenOffline: Boolean = false
     ): RepoResult<MessageModel> = sendE2EEMessageInternal(
-        conversationId, peerUserId, body, kind, sticker, replyTo, replyToSenderName
+        conversationId, peerUserId, body, kind, sticker, replyTo, replyToSenderName, queueWhenOffline
     )
 
     suspend fun sendE2EETextDirectFromNotification(
@@ -2011,7 +2013,10 @@ class TelefamRepository(
     ): RepoResult<StickersPageDto> = fetchStickersInternal(kind, query, cursor, limit)
 
     suspend fun ackConversationSeen(conversationId: String) =
-        ackConversationSeenInternal(conversationId)
+        ackConversationSeenInternal(conversationId, "seen")
+
+    suspend fun ackConversationDelivered(conversationId: String) =
+        ackConversationSeenInternal(conversationId, "delivered")
 
     suspend fun registerPushToken(fcmToken: String) =
         registerPushTokenInternal(fcmToken)

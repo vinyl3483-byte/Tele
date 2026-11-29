@@ -440,6 +440,11 @@ data class SendE2EEMessageRequest(
 )
 
 @JsonClass(generateAdapter = true)
+data class ConversationAckRequest(
+    val action: String
+)
+
+@JsonClass(generateAdapter = true)
 data class ToggleReactionRequest(
     val emoji: String
 )
@@ -1104,7 +1109,8 @@ interface TelefamApiService {
     @POST("/v1/conversations/{id}/ack")
     suspend fun ackConversationSeen(
         @Header("Authorization") authHeader: String,
-        @Path("id") conversationId: String
+        @Path("id") conversationId: String,
+        @Body request: ConversationAckRequest
     ): Response<Unit>
 
     @retrofit2.http.PUT("/v1/messages/{id}/reaction")

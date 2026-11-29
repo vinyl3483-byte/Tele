@@ -227,7 +227,10 @@ fun TelefamViewModel.sendE2EEMessageChat(body: String, kind: String = "text") {
     }
     chatRuntime.audio.playUiChime("send")
     viewModelScope.launch {
-        when (val res = repository.sendE2EEMessage(cid, peerId, trimmed, kind, null, replyTo, replySender)) {
+        when (val res = repository.sendE2EEMessage(
+            cid, peerId, trimmed, kind, null, replyTo, replySender,
+            queueWhenOffline = networkQuality.value == NetworkQuality.OFFLINE
+        )) {
             is RepoResult.Success -> Unit
             is RepoResult.Failure -> showChatToast(res.userMessage)
         }
@@ -244,7 +247,10 @@ fun TelefamViewModel.sendStickerChat(sticker: StickerItemDto) {
     }
     chatRuntime.audio.playUiChime("send")
     viewModelScope.launch {
-        when (val res = repository.sendE2EEMessage(cid, peerId, sticker.title, sticker.kind, sticker, replyTo, replySender)) {
+        when (val res = repository.sendE2EEMessage(
+            cid, peerId, sticker.title, sticker.kind, sticker, replyTo, replySender,
+            queueWhenOffline = networkQuality.value == NetworkQuality.OFFLINE
+        )) {
             is RepoResult.Success -> Unit
             is RepoResult.Failure -> showChatToast(res.userMessage)
         }
@@ -759,6 +765,7 @@ private fun TelefamViewModel.handleRealtimeEvent(evType: String, data: JSONObjec
                         chatRuntime.audio.playUiChime("receive")
                         repository.ackConversationSeen(cid)
                     } else {
+                        repository.ackConversationDelivered(cid)
                         TelefamNotificationHelper.showChatNotification(
                             context = repository.appContext,
                             conversationId = cid,

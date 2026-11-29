@@ -118,6 +118,15 @@ interface TelefamDao {
     @Query("SELECT * FROM outbox_mutations ORDER BY createdAtMs ASC LIMIT :limit")
     suspend fun peekOutbox(limit: Int): List<OutboxMutationEntity>
 
+    @Query("SELECT * FROM outbox_mutations WHERE actionType = :actionType ORDER BY createdAtMs ASC LIMIT :limit")
+    suspend fun peekOutboxByAction(actionType: String, limit: Int): List<OutboxMutationEntity>
+
+    @Query("SELECT * FROM outbox_mutations WHERE actionType <> :excludedAction ORDER BY createdAtMs ASC LIMIT :limit")
+    suspend fun peekOutboxExcludingAction(excludedAction: String, limit: Int): List<OutboxMutationEntity>
+
+    @Query("UPDATE outbox_mutations SET payloadEncrypted = :payloadEncrypted WHERE mutationId = :mutationId")
+    suspend fun updateOutboxPayload(mutationId: String, payloadEncrypted: String)
+
     @Query("SELECT COUNT(*) FROM outbox_mutations")
     fun observePendingCount(): Flow<Int>
 

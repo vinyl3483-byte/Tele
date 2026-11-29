@@ -178,6 +178,12 @@ class TelefamFirebaseMessagingService : FirebaseMessagingService() {
             return
         }
         val peerId = message.data["sender_id"].orEmpty()
+        val app = applicationContext as? TelefamApplication
+        if (app != null) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                app.repository.ackConversationDelivered(cid)
+            }
+        }
         val title = message.notification?.title ?: message.data["sender_name"] ?: "Telefam"
         val body = message.notification?.body ?: message.data["preview"] ?: "Encrypted message"
         TelefamNotificationHelper.showChatNotification(

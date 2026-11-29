@@ -6,8 +6,10 @@ import com.squareup.moshi.Types
 import com.telefam.company.app.data.local.ConversationEntity
 import com.telefam.company.app.data.local.EncryptedKvEntity
 import com.telefam.company.app.data.local.MessageEntity
+import com.telefam.company.app.data.local.OutboxMutationEntity
 import com.telefam.company.app.network.BulkConversationActionRequest
 import com.telefam.company.app.network.ConversationDto
+import com.telefam.company.app.network.ConversationAckRequest
 import com.telefam.company.app.network.E2EEBundleUploadDto
 import com.telefam.company.app.network.E2EEHeaderDto
 import com.telefam.company.app.network.EditMessageRequest
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
+import java.io.IOException
 
 @JsonClass(generateAdapter = true)
 data class ConversationMetaCache(
@@ -108,6 +111,7 @@ data class MessageMetaCache(
 private val convMetaAdapter by lazy { TelefamNetworkClient.moshi.adapter(ConversationMetaCache::class.java) }
 private val msgMetaAdapter by lazy { TelefamNetworkClient.moshi.adapter(MessageMetaCache::class.java) }
 private val e2eeHeaderAdapter by lazy { TelefamNetworkClient.moshi.adapter(E2EEHeaderDto::class.java) }
+private val sendE2EEMessageAdapter by lazy { TelefamNetworkClient.moshi.adapter(SendE2EEMessageRequest::class.java) }
 private val stickerListType by lazy { Types.newParameterizedType(List::class.java, StickerItemDto::class.java) }
 private val stickerListAdapter by lazy { TelefamNetworkClient.moshi.adapter<List<StickerItemDto>>(stickerListType) }
 
@@ -595,7 +599,8 @@ internal suspend fun TelefamRepository.sendE2EEMessageInternal(
     kind: String = "text",
     sticker: StickerItemDto? = null,
     replyTo: MessageModel? = null,
-    replyToSenderName: String = ""
+    replyToSenderName: String = "",
+    queueWhenOffline: Boolean = false
 ): RepoResult<MessageModel> {
     val sess = loadEncryptedSession() ?: return RepoResult.Failure(bridge.sanitizeError(401))
     val trimmed = body.trim()
@@ -643,6 +648,7 @@ internal suspend fun TelefamRepository.sendE2EEMessageInternal(
         }
         return RepoResult.Failure(message)
     }
+
     dao.upsertMessages(listOf(encodeMessageEntity(optimistic)))
     updateLocalConversationMetaInternal(conversationId) { conv ->
         conv.copy(
@@ -675,6 +681,45 @@ internal suspend fun TelefamRepository.sendE2EEMessageInternal(
         }
     }.toString()
 
+    suspend fun queueForRetry(wireRequest: SendE2EEMessageRequest? = null): RepoResult<MessageModel> {
+        val queuePayload = JSONObject().apply {
+            put("conversation_id", conversationId)
+            put("peer_user_id", peerUserId)
+            put("client_mutation_id", mutId)
+            put("payload_json", payloadJson)
+            put("kind", sticker?.kind ?: kind)
+            put("preview_hint", displayTitle.take(80))
+            put("reply_to_message_id", replyId)
+            put("reply_to_sender_name", replySender)
+            put("reply_to_preview", replyPreview)
+            if (wireRequest != null) put("wire_request", sendE2EEMessageAdapter.toJson(wireRequest))
+        }.toString()
+        dao.enqueueOutbox(
+            OutboxMutationEntity(
+                mutationId = mutId,
+                actionType = "send_e2ee_message",
+                payloadEncrypted = vault.encryptString(queuePayload),
+                createdAtMs = nowMs,
+                attemptCount = 0
+            )
+        )
+        val queued = optimistic.copy(deliveryStatus = "queued")
+        dao.upsertMessages(listOf(encodeMessageEntity(queued)))
+        updateLocalConversationMetaInternal(conversationId) { conv ->
+            conv.copy(
+                lastMessagePreview = displayTitle,
+                lastMessageStatus = "queued",
+                lastMessageSenderId = sess.userId,
+                lastMessageAt = nowMs,
+                updatedAtMs = nowMs
+            )
+        }
+        return RepoResult.Success(queued)
+    }
+
+
+    if (queueWhenOffline) return queueForRetry()
+
     val env = try {
         ensurePeerSessionInternal(peerUserId)
         if (!signalEngine.hasSession(peerUserId)) {
@@ -689,29 +734,28 @@ internal suspend fun TelefamRepository.sendE2EEMessageInternal(
         ).also { persistSignalStateInternal() }
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        if (error is IOException) return queueForRetry()
         return failSend("Secure connection to this contact could not be established. Try again.")
     }
     if (!env.ok) return failSend("This message could not be encrypted. Try again.")
 
+    val request = SendE2EEMessageRequest(
+        clientMutationId = mutId,
+        kind = sticker?.kind ?: kind,
+        e2eeVersion = 3,
+        ciphertext = env.ciphertextBase64,
+        e2eeHeader = env.header.toDto(),
+        compressedEncoding = "tfq9",
+        previewHint = displayTitle.take(80),
+        replyToMessageId = replyId.takeIf { it.isNotBlank() },
+        replyToSenderName = replySender.takeIf { it.isNotBlank() },
+        replyToPreview = replyPreview.takeIf { it.isNotBlank() }
+    )
+
     return try {
         val res = withAuthedApi { auth ->
-            api.sendE2EEMessage(
-                authHeader = auth,
-                conversationId = conversationId,
-                request = SendE2EEMessageRequest(
-                    clientMutationId = mutId,
-                    kind = sticker?.kind ?: kind,
-                    e2eeVersion = 3,
-                    ciphertext = env.ciphertextBase64,
-                    e2eeHeader = env.header.toDto(),
-                    compressedEncoding = "tfq9",
-                    previewHint = displayTitle.take(80),
-                    replyToMessageId = replyId.takeIf { it.isNotBlank() },
-                    replyToSenderName = replySender.takeIf { it.isNotBlank() },
-                    replyToPreview = replyPreview.takeIf { it.isNotBlank() }
-                )
-            )
+            api.sendE2EEMessage(authHeader = auth, conversationId = conversationId, request = request)
         }
         val sentDto = res?.body()
         if (res != null && res.isSuccessful && sentDto != null) {
@@ -733,18 +777,15 @@ internal suspend fun TelefamRepository.sendE2EEMessageInternal(
                 )
             }
             RepoResult.Success(confirmed)
+        } else if (res == null || res.code() == 408 || res.code() == 429 || res.code() >= 500) {
+            queueForRetry(request)
         } else {
-            val error = when {
-                res == null -> "No response from the server. Try again."
-                !res.isSuccessful -> "Message was rejected by the server (HTTP ${res.code()})."
-                else -> "The server did not confirm this message. Try again."
-            }
-            failSend(error)
+            failSend("Message was rejected by the server (HTTP ${res.code()}).")
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        failSend("Message could not be sent. Check your connection and try again.")
+        queueForRetry(request)
     }
 }
 
@@ -904,9 +945,108 @@ internal suspend fun TelefamRepository.fetchStickersInternal(
     }
 }
 
-internal suspend fun TelefamRepository.ackConversationSeenInternal(conversationId: String) {
+internal suspend fun TelefamRepository.flushPendingE2EEMessagesInternal(limit: Int = 25) {
+    val session = loadEncryptedSession() ?: return
+    restoreSignalStateInternal()
+    val entries = dao.peekOutboxByAction("send_e2ee_message", limit)
+    for (entry in entries) {
+        try {
+            val payload = JSONObject(vault.decryptString(entry.payloadEncrypted))
+            val conversationId = payload.optString("conversation_id")
+            val peerId = payload.optString("peer_user_id")
+            val mutId = payload.optString("client_mutation_id", entry.mutationId)
+            val kind = payload.optString("kind", "text")
+            var wireRequest = payload.optString("wire_request")
+            if (conversationId.isBlank() || peerId.isBlank() || mutId.isBlank()) {
+                dao.ackOutbox(listOf(entry.mutationId))
+                dao.deleteMessageById(entry.mutationId)
+                continue
+            }
+            if (wireRequest.isBlank()) {
+                ensurePeerSessionInternal(peerId)
+                if (!signalEngine.hasSession(peerId)) {
+                    dao.incrementOutboxAttempts(listOf(entry.mutationId))
+                    continue
+                }
+                val plaintext = payload.optString("payload_json").toByteArray(Charsets.UTF_8)
+                val env = signalEngine.encrypt(
+                    peerUserId = peerId,
+                    convId = conversationId,
+                    senderId = session.userId,
+                    clientMutationId = mutId,
+                    plaintext = plaintext
+                )
+                if (!env.ok) {
+                    dao.incrementOutboxAttempts(listOf(entry.mutationId))
+                    continue
+                }
+                persistSignalStateInternal()
+                val request = SendE2EEMessageRequest(
+                    clientMutationId = mutId,
+                    kind = kind,
+                    e2eeVersion = 3,
+                    ciphertext = env.ciphertextBase64,
+                    e2eeHeader = env.header.toDto(),
+                    compressedEncoding = "tfq9",
+                    previewHint = payload.optString("preview_hint"),
+                    replyToMessageId = payload.optString("reply_to_message_id").takeIf { it.isNotBlank() },
+                    replyToSenderName = payload.optString("reply_to_sender_name").takeIf { it.isNotBlank() },
+                    replyToPreview = payload.optString("reply_to_preview").takeIf { it.isNotBlank() }
+                )
+                wireRequest = sendE2EEMessageAdapter.toJson(request)
+                payload.put("wire_request", wireRequest)
+                dao.updateOutboxPayload(entry.mutationId, vault.encryptString(payload.toString()))
+            }
+            val request = sendE2EEMessageAdapter.fromJson(wireRequest)
+            if (request == null) {
+                dao.incrementOutboxAttempts(listOf(entry.mutationId))
+                continue
+            }
+            val response = withAuthedApi { auth ->
+                api.sendE2EEMessage(auth, conversationId, request)
+            }
+            val sent = response?.body()
+            if (response != null && response.isSuccessful && sent != null) {
+                val rows = dao.observeMessages(conversationId).firstOrNull().orEmpty()
+                val optimistic = rows.mapNotNull { decodeMessageRow(it) }.firstOrNull { it.clientMutationId == mutId }
+                val confirmed = optimistic?.copy(
+                    id = sent.id,
+                    isPendingSync = false,
+                    deliveryStatus = sent.deliveryStatus?.ifBlank { "sent" } ?: "sent"
+                )
+                dao.deleteMessageById(mutId)
+                if (confirmed != null) dao.upsertMessages(listOf(encodeMessageEntity(confirmed)))
+                dao.ackOutbox(listOf(entry.mutationId))
+                updateLocalConversationMetaInternal(conversationId) { conv ->
+                    conv.copy(
+                        lastMessageStatus = sent.deliveryStatus?.ifBlank { "sent" } ?: "sent",
+                        lastMessageSenderId = session.userId
+                    )
+                }
+            } else {
+                dao.incrementOutboxAttempts(listOf(entry.mutationId))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            dao.incrementOutboxAttempts(listOf(entry.mutationId))
+        }
+    }
+}
+
+internal suspend fun TelefamRepository.ackConversationSeenInternal(conversationId: String, action: String) {
+    if (conversationId.isBlank()) return
+    if (action == "seen") {
+        val privacyAllows = loadCachedPrivacySettings()?.readReceipts != false
+        val conversationRows = dao.observeConversations().firstOrNull().orEmpty()
+        val conversationAllows = conversationRows.firstOrNull { it.id == conversationId }
+            ?.let { decodeConversationRow(it)?.allowReadReceipts } != false
+        if (!privacyAllows || !conversationAllows) return
+    }
     runCatching {
-        withAuthedApi { auth -> api.ackConversationSeen(auth, conversationId) }
+        withAuthedApi { auth ->
+            api.ackConversationSeen(auth, conversationId, ConversationAckRequest(action))
+        }
     }
 }
 
@@ -1001,12 +1141,18 @@ internal suspend fun TelefamRepository.markLocalMessagesDeliveryStatusInternal(
     status: String
 ) {
     val rows = dao.observeMessages(conversationId).firstOrNull().orEmpty()
+    fun rank(value: String): Int = when (value.lowercase()) {
+        "sent" -> 1
+        "delivered" -> 2
+        "seen" -> 3
+        else -> 0
+    }
     val updated = rows.mapNotNull { decodeMessageRow(it) }
-        .filter { it.senderId == myUserId && it.deliveryStatus != "seen" }
-        .map { encodeMessageEntity(it.copy(deliveryStatus = status, isPendingSync = false)) }
+        .filter { it.senderId == myUserId && !it.isPendingSync && rank(status) >= rank(it.deliveryStatus) && rank(it.deliveryStatus) > 0 }
+        .map { encodeMessageEntity(it.copy(deliveryStatus = status)) }
     if (updated.isNotEmpty()) dao.upsertMessages(updated)
     updateLocalConversationMetaInternal(conversationId) { conv ->
-        if (conv.lastMessageSenderId == myUserId && conv.lastMessageStatus != "seen") {
+        if (conv.lastMessageSenderId == myUserId && rank(status) >= rank(conv.lastMessageStatus)) {
             conv.copy(lastMessageStatus = status)
         } else conv
     }
