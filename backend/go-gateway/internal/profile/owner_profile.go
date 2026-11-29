@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -27,27 +26,27 @@ import (
 const MaxBackgroundPhotos = 5
 
 type OwnerProfileItemDTO struct {
-	ItemID        string             `json:"item_id"`
-	PostID        string             `json:"post_id"`
-	VideoID       string             `json:"video_id,omitempty"`
-	MediaType     string             `json:"media_type"` // video | photos | text
-	Visibility    string             `json:"visibility"` // public | followers | private
-	Body          string             `json:"body"`
-	BgColorHex    string             `json:"bg_color_hex"`
-	BgThemeID     string             `json:"bg_theme_id"`
-	FontFamily    string             `json:"font_family"`
-	SongTitle     string             `json:"song_title"`
-	SongArtist    string             `json:"song_artist"`
-	ThumbnailURL  string             `json:"thumbnail_url"`
-	PhotoURLs     []string           `json:"photo_urls"`
-	Hashtags      []string           `json:"hashtags"`
-	LikesCount    int64              `json:"likes_count"`
-	ViewsCount    int64              `json:"views_count"`
-	IsLiked       bool               `json:"is_liked"`
-	IsSaved       bool               `json:"is_saved"`
-	IsReposted    bool               `json:"is_reposted"`
-	Video         *feed.FeedVideoDTO `json:"video,omitempty"`
-	CreatedAt     int64              `json:"created_at"`
+	ItemID       string             `json:"item_id"`
+	PostID       string             `json:"post_id"`
+	VideoID      string             `json:"video_id,omitempty"`
+	MediaType    string             `json:"media_type"` // video | photos | text
+	Visibility   string             `json:"visibility"` // public | followers | private
+	Body         string             `json:"body"`
+	BgColorHex   string             `json:"bg_color_hex"`
+	BgThemeID    string             `json:"bg_theme_id"`
+	FontFamily   string             `json:"font_family"`
+	SongTitle    string             `json:"song_title"`
+	SongArtist   string             `json:"song_artist"`
+	ThumbnailURL string             `json:"thumbnail_url"`
+	PhotoURLs    []string           `json:"photo_urls"`
+	Hashtags     []string           `json:"hashtags"`
+	LikesCount   int64              `json:"likes_count"`
+	ViewsCount   int64              `json:"views_count"`
+	IsLiked      bool               `json:"is_liked"`
+	IsSaved      bool               `json:"is_saved"`
+	IsReposted   bool               `json:"is_reposted"`
+	Video        *feed.FeedVideoDTO `json:"video,omitempty"`
+	CreatedAt    int64              `json:"created_at"`
 }
 
 type OwnerProfileItemsPageDTO struct {
